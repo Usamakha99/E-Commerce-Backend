@@ -1,8 +1,23 @@
-import { Link } from 'react-router-dom';
+import { useAuth } from '@/context/AuthContext';
+import { useNotificationContext } from '@/context/useNotificationContext';
+import { Link, useNavigate } from 'react-router-dom';
 import { Dropdown, DropdownDivider, DropdownHeader, DropdownItem, DropdownMenu, DropdownToggle } from 'react-bootstrap';
 import IconifyIcon from '@/components/wrappers/IconifyIcon';
 import avatar1 from '@/assets/images/users/avatar-1.jpg';
 const ProfileDropdown = () => {
+  const { clearAuth } = useAuth();
+  const navigate = useNavigate();
+  const { showNotification } = useNotificationContext();
+
+  async function logout() {
+    try {
+      await clearAuth();
+      navigate("/auth/sign-in", { replace: true });
+    } catch {
+      showNotification({ message: "Could not sign out. Please try again.", variant: "danger" });
+    }
+  }
+
   return <Dropdown className="topbar-item" align={'end'}>
       <DropdownToggle as="button" type="button" className="topbar-button content-none" id="page-header-user-dropdown" data-bs-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
         <span className="d-flex align-items-center">
@@ -32,7 +47,7 @@ const ProfileDropdown = () => {
           <span className="align-middle">Lock screen</span>
         </DropdownItem>
         <DropdownDivider className="dropdown-divider my-1" />
-        <DropdownItem as={Link} className="text-danger" to="/auth/sign-in">
+        <DropdownItem as="button" className="text-danger" onClick={logout}>
           <IconifyIcon icon="bx:log-out" className="fs-18 align-middle me-1" />
           <span className="align-middle">Logout</span>
         </DropdownItem>

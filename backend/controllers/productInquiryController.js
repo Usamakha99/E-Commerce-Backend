@@ -5,27 +5,30 @@ const emailService = require("../services/emailService");
 
 exports.createProductInquiry = async (req, res) => {
   try {
-    const {
-      username,
-      firstName,
-      lastName,
-      email,
-      companyName,
-      city,
-      country,
-      helpType,
-      productId,
-      productName,
-      message,
-    } = req.body;
-
-    // Validate required fields
-    if (!username || !firstName || !lastName || !email || !country || !helpType) {
-      return res.status(400).json({
-        success: false,
-        error: "Missing required fields",
-      });
+    const body = req.body || {};
+    const fieldLimits = {
+      firstName: 100, lastName: 100, email: 255, companyName: 255,
+      city: 100, country: 100, productName: 255, message: 2000, username: 100
+    };
+    const fields = {};
+    for (const [key, max] of Object.entries(fieldLimits)) {
+      const value = body[key];
+      if (value == null || value === "") continue;
+      if (typeof value !== "string" || value.trim().length > max) {
+        return res.status(400).json({ success: false, error: "A quote field is invalid or too long" });
+      }
+      fields[key] = value.trim();
     }
+    const { firstName, lastName, email, country } = fields;
+    const helpType = body.helpType ?? "pricing";
+    const productId = body.productId == null ? null : Number(body.productId);
+    if (!firstName || !lastName || !email || !country ||
+        !["pricing", "shipping", "specs", "availability", "other"].includes(helpType) ||
+        (productId !== null && (!Number.isSafeInteger(productId) || productId < 1))) {
+      return res.status(400).json({ success: false, error: "Check your contact and product details" });
+    }
+    const username = fields.username || `${firstName} ${lastName}`.slice(0, 100);
+    const { companyName, city, productName, message } = fields;
 
     // If productId is provided, verify product exists
     if (productId) {
@@ -66,10 +69,9 @@ exports.createProductInquiry = async (req, res) => {
         : [],
     });
 
-    // Send email notification to admin (use request Origin or body so Gmail link uses current IP/port, not localhost)
-    const dashboardBaseUrl = req.body.dashboardBaseUrl || req.get("Origin") || null;
+    // Send email notification to admin
     try {
-      await emailService.sendInquiryNotificationEmail(inquiryWithProduct, undefined, dashboardBaseUrl);
+      await emailService.sendInquiryNotificationEmail(inquiryWithProduct);
       console.log("✅ Inquiry notification email sent to admin");
     } catch (emailError) {
       console.error("❌ Failed to send inquiry notification email:", emailError);
@@ -88,13 +90,13 @@ exports.createProductInquiry = async (req, res) => {
     res.status(201).json({
       success: true,
       message: "Inquiry submitted successfully",
-      data: inquiryWithProduct,
+      data: { id: inquiry.id },
     });
   } catch (err) {
-    console.error("Error creating product inquiry:", err);
+    console.error("Error creating product inquiry:", err.name);
     res.status(500).json({
       success: false,
-      error: err.message,
+      error: "Could not submit the quote request",
     });
   }
 };

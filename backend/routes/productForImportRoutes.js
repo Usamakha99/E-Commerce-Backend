@@ -16,6 +16,9 @@ const{
     updateProductStatus
 } = require("../controllers/productForImportController");
 const router = express.Router();
+const { protect, admin } = require("../middleware/authMiddleware");
+
+router.use(protect, admin);
 // const productForImportController = require('../controllers/productForImportController');
 
 // CRUD Routes

@@ -1,3 +1,4 @@
+import api from "@/http/api";
 import { useState } from 'react';
 import { Alert } from 'react-bootstrap';
 import { useForm } from 'react-hook-form';
@@ -29,21 +30,7 @@ const CreateTechProductNameForm = () => {
     setError(null);
     
     try {
-      // Make API call to create TechProductName
-      const response = await fetch(`${import.meta.env.VITE_BACKEND_URL}/api/techProductNames`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(formData),
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || 'Failed to create TechProductName');
-      }
-
-      const result = await response.json();
+      await api.post("/api/techproductnames", formData);
       
       // Show success message
       toast.success('TechProductName created successfully!');

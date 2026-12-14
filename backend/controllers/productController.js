@@ -20,7 +20,8 @@ const ftpProductsApiService = require("../services/ftpProductsApiService");
 const https = require('https');
 const { Op } = require("sequelize");
 const axios = require("axios");
-const multer = require("multer");
+const { productImages } = require("../middleware/imageUpload");
+const { sanitizeRichText } = require("../utils/inputSafety");
 const path = require("path");
 const fs = require("fs");
 const XLSX = require("xlsx");
@@ -74,36 +75,6 @@ const callIcecatAPIWithRetry = async (productCode, brand, maxRetries = 3) => {
     }
   }
 };
-
-// Configure multer for file uploads
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    cb(null, "uploads/");
-  },
-  filename: (req, file, cb) => {
-    cb(null, Date.now() + path.extname(file.originalname));
-  },
-});
-
-const upload = multer({
-  storage: storage,
-  limits: { 
-    fileSize: 10 * 1024 * 1024, // 10MB per file
-    files: 11 // Max 11 files total (1 main + 10 detail images)
-  },
-  fileFilter: (req, file, cb) => {
-    if (file.mimetype.startsWith("image/")) {
-      cb(null, true);
-    } else {
-      cb(new Error("Only image files are allowed!"), false);
-    }
-  },
-});
-
-const uploadFiles = upload.fields([
-  { name: "mainImage", maxCount: 1 },
-  { name: "detailImages", maxCount: 10 },
-]);
 
 // ===== CONNECTION POOL CONFIGURATION =====
 const httpsAgent = new https.Agent({
@@ -3042,9 +3013,9 @@ exports.createProduct = async (req, res) => {
       sku: req.body.sku || null,
       mfr: req.body.mfr || null,
       techPartNo: req.body.techPartNo || null,
-      shortDescp: req.body.shortDescp || null,
-      longDescp: req.body.longDescp || null,
-      longSummaryDescription: req.body.longSummaryDescription || null,
+      shortDescp: sanitizeRichText(req.body.shortDescp) || null,
+      longDescp: sanitizeRichText(req.body.longDescp) || null,
+      longSummaryDescription: sanitizeRichText(req.body.longSummaryDescription) || null,
       weight: req.body.weight != null ? parseFloat(req.body.weight) : null,
       dimensions: req.body.dimensions || null,
       metaTitle: req.body.metaTitle || null,
@@ -4302,7 +4273,7 @@ exports.searchProductsWithPrices = async (req, res) => {
 // SINGLE updateProduct function
 exports.updateProduct = async (req, res) => {
   try {
-    uploadFiles(req, res, async (err) => {
+    productImages(req, res, async (err) => {
       if (err) {
         return res.status(400).json({ error: err.message });
       }
@@ -4317,6 +4288,9 @@ exports.updateProduct = async (req, res) => {
         }
 
         const updateData = { ...req.body };
+        for (const field of ["shortDescp", "longDescp", "longSummaryDescription"]) {
+          if (Object.hasOwn(updateData, field)) updateData[field] = sanitizeRichText(updateData[field]);
+        }
 
         // Handle numeric fields
         if (updateData.price) updateData.price = parseFloat(updateData.price);

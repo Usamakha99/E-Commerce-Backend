@@ -2,6 +2,7 @@
 
 const express = require("express");
 const router = express.Router();
+const { protect, admin } = require("../middleware/authMiddleware");
 const {
   createTechProduct,
   getTechProducts,
@@ -10,10 +11,10 @@ const {
   deleteTechProduct,
 } = require("../controllers/techProductController");
 
-router.post("/", createTechProduct);
+router.post("/", protect, admin, createTechProduct);
 router.get("/", getTechProducts);
 router.get("/:id", getTechProduct);
-router.put("/:id", updateTechProduct);
-router.delete("/:id", deleteTechProduct);
+router.put("/:id", protect, admin, updateTechProduct);
+router.delete("/:id", protect, admin, deleteTechProduct);
 
 module.exports = router;

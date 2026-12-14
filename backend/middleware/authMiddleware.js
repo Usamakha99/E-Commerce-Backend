@@ -36,8 +36,6 @@
 // module.exports = { protect };
 const jwt = require('jsonwebtoken');
 const db = require('../config/db');
-const { getAccessTokenFromCookies } = require('../utils/authCookies');
-const { tokenBlacklist } = require('../controllers/userController');
 const User = db.User;
 
 const protect = async (req, res, next) => {
@@ -47,18 +45,8 @@ const protect = async (req, res, next) => {
     if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
       token = req.headers.authorization.split(' ')[1];
     }
-    if (!token) {
-      token = getAccessTokenFromCookies(req);
-    }
 
     if (!token) {
-      return res.status(401).json({
-        success: false,
-        error: 'Not authorized to access this route'
-      });
-    }
-
-    if (Array.isArray(tokenBlacklist) && tokenBlacklist.includes(token)) {
       return res.status(401).json({
         success: false,
         error: 'Not authorized to access this route'
@@ -87,24 +75,13 @@ const protect = async (req, res, next) => {
         error: 'Not authorized to access this route'
       });
     }
-  } catch (error) {
-    console.error('Auth middleware error:', error);
-    res.status(500).json({
-      success: false,
-      error: 'Server error in authentication'
-    });
   }
-};
+  return res.status(401).json({ success: false, error: "Authentication required" });
+}
 
-const admin = (req, res, next) => {
-  if (req.user && (req.user.role === 'admin' || req.user.role === 'superadmin' || req.user.role === 'boss')) {
-    next();
-  } else {
-    res.status(403).json({
-      success: false,
-      error: 'Access denied. Admin privileges required.'
-    });
-  }
-};
+function admin(req, res, next) {
+  if (isStaff(req.user)) return next();
+  return res.status(403).json({ success: false, error: "Staff privileges required" });
+}
 
-module.exports = { protect, admin };
+module.exports = { protect, admin, isStaff };

@@ -2,32 +2,8 @@
 const db = require('../config/db');
 const Image = db.Image;
 const Product = db.Product;
-const multer = require('multer');
-const path = require('path');
-
-// Configure multer for file uploads
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    cb(null, 'uploads/');
-  },
-  filename: (req, file, cb) => {
-    cb(null, Date.now() + path.extname(file.originalname));
-  },
-});
-
-const upload = multer({
-  storage: storage,
-  limits: { fileSize: 5 * 1024 * 1024 },
-  fileFilter: (req, file, cb) => {
-    if (file.mimetype.startsWith('image/')) {
-      cb(null, true);
-    } else {
-      cb(new Error('Only image files are allowed!'), false);
-    }
-  },
-});
-
-const uploadSingle = upload.single('image');
+const { imageUpload } = require("../middleware/imageUpload");
+const uploadSingle = imageUpload().single("image");
 
 exports.createImage = async (req, res) => {
   try {
@@ -93,7 +69,8 @@ exports.updateImage = async (req, res) => {
         const image = await Image.findByPk(req.params.id);
         if (!image) return res.status(404).json({ error: 'Image not found' });
 
-        const updateData = { ...req.body };
+        const { imageTitle, productId } = req.body;
+        const updateData = { imageTitle, productId };
 
         if (req.file) {
           updateData.url = req.file.filename;

@@ -1,3 +1,4 @@
+import { safeWebHref } from "@/utils/safeWebHref";
 // import IconifyIcon from '@/components/wrappers/IconifyIcon';
 // import { currency } from '@/context/constants';
 // import { getCalculatedPrice } from '@/helpers/product';
@@ -201,7 +202,7 @@ const ProductDetailView = ({ product }) => {
               {product.documents.map((doc, index) => (
                 <li key={index}>
                   <a 
-                    href={doc.documentUrl} 
+                    href={safeWebHref(doc.documentUrl)}
                     target="_blank" 
                     rel="noopener noreferrer"
                   >

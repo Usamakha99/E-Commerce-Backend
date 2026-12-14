@@ -23,11 +23,13 @@
 
 
 import axios from "axios";
-import { getBackendBaseUrl } from "@/helpers/backendBaseUrl";
+
+// Set this to your backend host. For local development use localhost or machine IP.
+const BACKEND_BASE = import.meta.env.VITE_API_URL || "http://localhost:5000";
 
 const api = axios.create({
-  baseURL: getBackendBaseUrl(),
-  withCredentials: true, // send httpOnly auth cookies to the API
+  baseURL: BACKEND_BASE,
+  withCredentials: false, // set true if you use cookies; false for pure JWT auth
   headers: {
     "Content-Type": "application/json",
     Accept: "application/json",
@@ -66,13 +68,11 @@ api.interceptors.response.use(
 
 function HttpClient() {
   return {
-    get: (url, config) => api.get(url, config),
-    post: (url, data, config) => api.post(url, data, config),
-    patch: (url, data, config) => api.patch(url, data, config),
-    put: (url, data, config) => api.put(url, data, config),
-    delete: (url, config) => api.delete(url, config),
-    instance: api, // if you need direct access for interceptors in tests
+    get: api.get,
+    post: api.post,
+    patch: api.patch,
+    put: api.put,
+    delete: api.delete,
+    instance: api,
   };
 }
-
-export default HttpClient();

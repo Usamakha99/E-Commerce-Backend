@@ -46,12 +46,6 @@
     <img alt="V Cloud Logo" class="light" src="/V Cloud Logo final-01.svg" style="height: 10%" />
   </div>
   <script type="module" src="/src/main"></script>
-  <script>
-    const rootEl = document.querySelector('#root')
-    new MutationObserver(() => {
-      document.querySelector('#splash-screen')?.classList.add('remove');
-    }).observe(rootEl, { childList: true });
-  </script>
 </body>
 
 </html>

@@ -1,3 +1,4 @@
+const { sanitizeRichText } = require("../utils/inputSafety");
 const { DataTypes } = require("sequelize");
 
 module.exports = (sequelize) => {
@@ -6,8 +7,8 @@ module.exports = (sequelize) => {
     {
       id: { type: DataTypes.INTEGER, autoIncrement: true, primaryKey: true },
       title: { type: DataTypes.STRING(99), allowNull: false },
-      short_descp: { type: DataTypes.TEXT },
-      meta_descp: { type: DataTypes.TEXT },
+      short_descp: { type: DataTypes.TEXT, get() { return sanitizeRichText(this.getDataValue("short_descp")); } },
+      meta_descp: { type: DataTypes.TEXT, get() { return sanitizeRichText(this.getDataValue("meta_descp")); } },
     },
     {
       tableName: "brands",

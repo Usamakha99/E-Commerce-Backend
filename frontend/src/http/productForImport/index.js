@@ -1,13 +1,13 @@
 // frontend/src/http/productForImport.js
 import axios from 'axios';
-import { getBackendBaseUrl } from '@/helpers/backendBaseUrl';
+
+const API_BASE_URL = 'http://localhost:5000';
 
 const api = axios.create({
-  baseURL: getBackendBaseUrl(),
+  baseURL: API_BASE_URL,
   timeout: 30000,
 });
 
-// Product For Import API calls
 export const createproductForImport = async (data) => {
   
     const res = await api.post('/api/productforimports', data);

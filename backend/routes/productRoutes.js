@@ -1,39 +1,10 @@
 
 const express = require('express');
 const router = express.Router();
+const { protect, admin } = require("../middleware/authMiddleware");
+const { staffOrInternalJob, syncLimiter } = require("../middleware/security");
 const productController = require('../controllers/productController');
-const multer = require('multer');
-const path = require('path');
-
-// Configure multer for file uploads
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    cb(null, 'uploads/');
-  },
-  filename: (req, file, cb) => {
-    cb(null, Date.now() + path.extname(file.originalname));
-  },
-});
-
-const upload = multer({
-  storage: storage,
-  limits: { 
-    fileSize: 10 * 1024 * 1024, // 10MB per file
-    files: 11 // Max 11 files total (1 main + 10 detail images)
-  },
-  fileFilter: (req, file, cb) => {
-    if (file.mimetype.startsWith('image/')) {
-      cb(null, true);
-    } else {
-      cb(new Error('Only image files are allowed!'), false);
-    }
-  },
-});
-
-const uploadFiles = upload.fields([
-  { name: 'mainImage', maxCount: 1 },
-  { name: 'detailImages', maxCount: 10 }
-]);
+const { productImages } = require("../middleware/imageUpload");
 
 // ===== BRAND COUNT ROUTES =====
 router.get('/count', productController.getProductsCount);
@@ -66,27 +37,27 @@ router.get('/search', productController.advancedSearch);
 router.get('/quick-search', productController.searchProducts);
 
 // ===== IMPORT QUEUE ROUTES =====
-router.post('/import-from-queue', productController.importFromProductForImport);
-router.get('/import-queue', productController.getProductsForImport);
-router.post('/activate-immediately', productController.activateProductImmediately);
+router.post('/import-from-queue', protect, admin, syncLimiter, productController.importFromProductForImport);
+router.get('/import-queue', protect, admin, productController.getProductsForImport);
+router.post('/activate-immediately', protect, admin, syncLimiter, productController.activateProductImmediately);
 
 // ===== ICECAT IMPORT ROUTES =====
-router.post('/import', productController.importProduct);
-router.post('/bulk-import', productController.bulkImportProducts);
-router.post('/import-from-ftp-cache', productController.importFromFtpCache);
-router.post('/sync-vcloudtech-to-icecat', productController.syncVcloudtechToIcecat);
-router.get('/bulk-import/:jobId', productController.getBulkImportStatus);
-router.get('/import-jobs/recent', productController.getRecentImportJobs);
-router.get('/import-jobs/export-excel', productController.exportImportJobExcel);
-router.get('/import-jobs/:jobId', productController.getBulkImportStatus);
-router.get('/imports', productController.getimportsProducts);
+router.post('/import', protect, admin, syncLimiter, productController.importProduct);
+router.post('/bulk-import', protect, admin, syncLimiter, productController.bulkImportProducts);
+router.post('/import-from-ftp-cache', staffOrInternalJob, productController.importFromFtpCache);
+router.post('/sync-vcloudtech-to-icecat', staffOrInternalJob, productController.syncVcloudtechToIcecat);
+router.get('/bulk-import/:jobId', protect, admin, productController.getBulkImportStatus);
+router.get('/import-jobs/recent', protect, admin, productController.getRecentImportJobs);
+router.get('/import-jobs/export-excel', protect, admin, productController.exportImportJobExcel);
+router.get('/import-jobs/:jobId', protect, admin, productController.getBulkImportStatus);
+router.get('/imports', protect, admin, productController.getimportsProducts);
 
 // ===== ENRICH FROM ICECAT (cache in DB; avoid re-downloading stored images) =====
-router.post('/enrich-from-icecat-bulk', productController.enrichBulkFromIcecat);
-router.post('/:id/enrich-from-icecat', productController.enrichProductFromIcecat);
+router.post('/enrich-from-icecat-bulk', protect, admin, syncLimiter, productController.enrichBulkFromIcecat);
+router.post('/:id/enrich-from-icecat', protect, admin, syncLimiter, productController.enrichProductFromIcecat);
 
 // ===== BASIC CRUD ROUTES =====
-router.post('/', uploadFiles, productController.createProduct);
+router.post('/', protect, admin, productImages, productController.createProduct);
 router.get('/', productController.getProducts);
 // GET /api/products/:id – single product by ID. Detail page should use this first (works for any pagination page).
 // If you use ?id=X on the list endpoint instead, only page 1 is available, so page 2+ products won’t load; use this by ID.

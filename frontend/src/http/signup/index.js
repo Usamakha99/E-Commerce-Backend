@@ -2,7 +2,6 @@
 
 import { useForm } from "react-hook-form";
 import { yupResolver } from "@hookform/resolvers/yup";
-import { useMutation } from "@tanstack/react-query";
 import { signupSchema } from "@/validations/signupSchema";
 import { useNotificationContext } from "@/context/useNotificationContext";
 import { useAuthContext } from "@/context/useAuthContext";
@@ -22,7 +21,6 @@ const useSignUp = () => {
       email: "",
       password: "",
       confirmPassword: "",
-      role: "customer",
     },
   });
 
@@ -38,12 +36,11 @@ const useSignUp = () => {
 
     form.reset();
 
-    if (data?.user) {
+    // Save session and redirect
+    if (data.token && data.user) {
       saveSession({
+        token: data.token,
         user: data.user,
-        ...(data.accessToken || data.token
-          ? { token: data.accessToken || data.token }
-          : {}),
       });
       navigate("/dashboard");
     } else {

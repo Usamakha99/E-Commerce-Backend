@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --host",
+    "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
     "lint": "eslint . --ext ts,tsx,js,jsx --report-unused-disable-directives --max-warnings 0",
@@ -27,7 +27,7 @@
     "@tanstack/react-query-devtools": "^5.87.4",
     "@tanstack/react-table": "^8.17.3",
     "apexcharts": "3.41.0",
-    "axios": "^1.7.2",
+    "axios": "^1.22.0",
     "axios-mock-adapter": "^1.22.0",
     "bootstrap": "^5.3.3",
     "choices.js": "^10.2.0",
@@ -42,6 +42,7 @@
     "jsvectormap": "1.3.2",
     "moment": "^2.30.1",
     "nouislider-react": "^3.4.2",
+    "quill-delta": "^5.1.0",
     "react": "^18.3.1",
     "react-apexcharts": "^1.4.1",
     "react-bootstrap": "^2.10.2",
@@ -51,28 +52,31 @@
     "react-helmet-async": "^2.0.5",
     "react-hook-form": "^7.51.4",
     "react-hot-toast": "^2.6.0",
-    "react-quill": "^2.0.0",
-    "react-router-dom": "^6.23.1",
+    "react-quill": "npm:react-quill-new@^3.7.0",
+    "react-router-dom": "^7.18.7",
     "react-select": "^5.8.0",
     "react-sweetalert2": "^0.6.0",
     "react-text-mask-legacy": "^5.5.3",
     "react-toastify": "^10.0.5",
     "simplebar-react": "^3.2.5",
-    "swiper": "^11.1.3",
-    "xlsx": "^0.18.5",
+    "swiper": "^12.2.0",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
     "yup": "^1.4.0"
   },
   "devDependencies": {
     "@iconify/react": "^4.1.1",
     "@typescript-eslint/eslint-plugin": "^6.1.0",
     "@typescript-eslint/parser": "^6.1.0",
-    "@vitejs/plugin-react": "^5.0.0",
+    "@vitejs/plugin-react": "^4.7.0",
     "@vitejs/plugin-react-swc": "^3.0.0",
     "eslint": "^8.57.0",
     "eslint-plugin-react-hooks": "^4.6.2",
     "eslint-plugin-react-refresh": "^0.4.7",
     "prettier": "^3.3.1",
     "sass": "^1.77.4",
-    "vite": "^5.2.13"
+    "vite": "^6.4.6"
+  },
+  "overrides": {
+    "quill": "2.0.2"
   }
 }

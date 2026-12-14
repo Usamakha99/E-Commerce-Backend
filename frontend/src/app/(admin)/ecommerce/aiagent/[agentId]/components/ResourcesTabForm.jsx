@@ -1,3 +1,4 @@
+import { safeWebHref } from "@/utils/safeWebHref";
 import { useState, useEffect } from 'react';
 import { Col, Row, Form, Button } from 'react-bootstrap';
 import IconifyIcon from '@/components/wrappers/IconifyIcon';
@@ -207,7 +208,7 @@ const ResourcesTabForm = ({ agent, onUpdate }) => {
                 links.map((link, index) => (
                   <div key={index} style={{ marginBottom: index < links.length - 1 ? '16px' : '0' }}>
                     <a
-                      href={link.url}
+                      href={safeWebHref(link.url)}
                       target="_blank"
                       rel="noopener noreferrer"
                       style={{
@@ -266,7 +267,7 @@ const ResourcesTabForm = ({ agent, onUpdate }) => {
                         <h5 style={{ fontSize: '16px', marginBottom: '8px' }}>{video.title}</h5>
                         {video.url && (
                           <a
-                            href={video.url}
+                            href={safeWebHref(video.url)}
                             target="_blank"
                             rel="noopener noreferrer"
                             style={{

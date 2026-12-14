@@ -1,3 +1,4 @@
+import { safeWebHref } from "@/utils/safeWebHref";
 import { useState, useEffect } from 'react';
 import { Col, Row, Form, Button } from 'react-bootstrap';
 import IconifyIcon from '@/components/wrappers/IconifyIcon';
@@ -125,7 +126,7 @@ const FeaturesTabForm = ({ agent, onUpdate }) => {
                   {trustCenter.buttonLink && (
                     <Button
                       variant="primary"
-                      href={trustCenter.buttonLink}
+                      href={safeWebHref(trustCenter.buttonLink)}
                       target="_blank"
                       rel="noopener noreferrer"
                       style={{
@@ -159,7 +160,7 @@ const FeaturesTabForm = ({ agent, onUpdate }) => {
                   {buyerGuide.buttonLink && (
                     <Button
                       variant="outline-primary"
-                      href={buyerGuide.buttonLink}
+                      href={safeWebHref(buyerGuide.buttonLink)}
                       target="_blank"
                       rel="noopener noreferrer"
                       style={{

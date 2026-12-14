@@ -341,11 +341,12 @@
 // export default ProductAPI;
 
 import axios from 'axios'
-import { getBackendBaseUrl } from '@/helpers/backendBaseUrl'
+
+const API_BASE_URL = 'http://localhost:5000'
 
 // Create axios instance with default config
 const api = axios.create({
-  baseURL: getBackendBaseUrl(),
+  baseURL: API_BASE_URL,
   timeout: 30000,
 })
 

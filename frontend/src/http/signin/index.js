@@ -4,7 +4,7 @@ import { useMutation } from '@tanstack/react-query';
 import { useNotificationContext } from '@/context/useNotificationContext';
 import { useAuthContext } from '@/context/useAuthContext';
 import { useNavigate } from 'react-router-dom';
-import api from './api';
+import api from '@/http/api';
 
 export const useSignIn = () => {
   const { showNotification } = useNotificationContext();
@@ -13,19 +13,18 @@ export const useSignIn = () => {
 
   const signInMutation = useMutation({
     mutationFn: async (credentials) => {
-      console.log('🔐 Attempting login with:', { email: credentials.email });
-      
       const response = await api.post('/api/users/login', credentials);
       return response.data;
     },
     onSuccess: (data) => {
-      console.log('✅ Login successful - Full response:', data);
-      
       if (data.success && data.data) {
+        // Save the complete session data
         const sessionData = {
-          user: data.data.user,
-          ...(data.data.accessToken ? { token: data.data.accessToken } : {}),
+          token: data.data.accessToken,
+          refreshToken: data.data.refreshToken,
+          user: data.data.user
         };
+        
         saveSession(sessionData);
         
         showNotification({

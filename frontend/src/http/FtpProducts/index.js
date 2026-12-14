@@ -1,8 +1,9 @@
 import axios from 'axios'
-import { getBackendBaseUrl } from '@/helpers/backendBaseUrl'
+
+const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000'
 
 const api = axios.create({
-  baseURL: getBackendBaseUrl(),
+  baseURL: API_BASE_URL,
   timeout: 60000, // 60s for FTP/cache (can be slow on first load)
 })
 

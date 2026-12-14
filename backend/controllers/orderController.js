@@ -1,5 +1,5 @@
 // const db = require("../config/db");
-// const stripeService = require("../services/stripeService");
+// const offlinePaymentMethods = new Set(["cash", "cash_on_delivery", "bank_transfer", "check", "cheque"]);
 
 // const Order = db.Order;
 // const OrderItem = db.OrderItem;
@@ -851,6 +851,7 @@
 
 const db = require("../config/db");
 const stripeService = require("../services/stripeService");
+const { isStaff } = require("../middleware/authMiddleware");
 
 const Order = db.Order;
 const OrderItem = db.OrderItem;
@@ -867,7 +868,6 @@ exports.createOrder = async (req, res) => {
   
   try {
     const {
-      userId,
       cartId,
       shippingAddress,
       billingAddress,
@@ -875,10 +875,20 @@ exports.createOrder = async (req, res) => {
       shippingMethod,
       notes,
       customerNotes,
-      useProfileAddress = false,
-      taxRate = 0.1, // Default 10% tax
-      shippingCost = 10.00 // Default shipping cost
+      useProfileAddress = false
     } = req.body;
+    const userId = req.user.id;
+    const taxRate = 0.1;
+    const shippingCost = 10;
+
+    if (!Number.isSafeInteger(Number(cartId)) || Number(cartId) < 1) {
+      await transaction.rollback();
+      return res.status(400).json({ success: false, error: "A valid cart is required" });
+    }
+    if (typeof paymentMethod !== "string" || !offlinePaymentMethods.has(paymentMethod.trim().toLowerCase())) {
+      await transaction.rollback();
+      return res.status(400).json({ success: false, error: "Select a supported offline payment method" });
+    }
 
     // Get user profile for address if requested
     let userProfile = null;
@@ -898,7 +908,11 @@ exports.createOrder = async (req, res) => {
     }
 
     // Get cart
-    const cart = await Cart.findByPk(cartId, { transaction });
+    const cart = await Cart.findOne({
+      where: { id: cartId, userId },
+      transaction,
+      lock: transaction.LOCK.UPDATE
+    });
     if (!cart || !cart.items || cart.items.length === 0) {
       await transaction.rollback();
       return res.status(400).json({
@@ -910,10 +924,17 @@ exports.createOrder = async (req, res) => {
     // Validate stock and prepare order items
     const orderItems = [];
     let subtotal = 0;
-    const productQuantities = [];
+    const productQuantities = new Map();
+    const products = await Product.findAll({
+      where: { id: [...new Set(cart.items.map(item => item.productId))] },
+      order: [["id", "ASC"]],
+      transaction,
+      lock: transaction.LOCK.UPDATE
+    });
+    const productsById = new Map(products.map(product => [String(product.id), product]));
 
     for (const cartItem of cart.items) {
-      const product = await Product.findByPk(cartItem.productId, { transaction });
+      const product = productsById.get(String(cartItem.productId));
       
       if (!product) {
         await transaction.rollback();
@@ -923,7 +944,15 @@ exports.createOrder = async (req, res) => {
         });
       }
 
-      if (product.quantity < cartItem.quantity) {
+      const quantity = cartItem.quantity;
+      const unitPrice = Number(product.price);
+      const requested = (productQuantities.get(product.id) || 0) + quantity;
+      if (!Number.isSafeInteger(quantity) || quantity < 1 || product.price == null ||
+          !Number.isFinite(unitPrice) || unitPrice < 0) {
+        await transaction.rollback();
+        return res.status(400).json({ success: false, error: "The cart contains an invalid item" });
+      }
+      if (product.quantity < requested) {
         await transaction.rollback();
         return res.status(400).json({
           success: false,
@@ -931,34 +960,32 @@ exports.createOrder = async (req, res) => {
         });
       }
 
-      const itemTotal = cartItem.quantity * cartItem.unitPrice;
+      const itemTotal = Math.round(unitPrice * 100) * quantity;
       subtotal += itemTotal;
 
       // Calculate cost price and profit
       const costPrice = await getProductCostPrice(product.id, cartItem.sellerName);
-      const profit = costPrice ? (cartItem.unitPrice - costPrice) * cartItem.quantity : null;
+      const profit = costPrice ? (unitPrice - costPrice) * quantity : null;
 
       orderItems.push({
         productId: cartItem.productId,
         productName: product.title,
         productSku: product.sku,
         productImage: product.mainImage,
-        quantity: cartItem.quantity,
-        unitPrice: cartItem.unitPrice,
-        totalPrice: itemTotal,
+        quantity,
+        unitPrice,
+        totalPrice: itemTotal / 100,
         sellerName: cartItem.sellerName,
         costPrice: costPrice,
         profit: profit
       });
 
-      productQuantities.push({
-        productId: cartItem.productId,
-        quantity: cartItem.quantity
-      });
+      productQuantities.set(product.id, requested);
     }
 
     // Calculate totals
-    const taxAmount = subtotal * taxRate;
+    const taxAmount = Math.round(subtotal * taxRate) / 100;
+    subtotal /= 100;
     const totalAmount = subtotal + taxAmount + shippingCost;
 
     // Use profile address if requested
@@ -983,7 +1010,7 @@ exports.createOrder = async (req, res) => {
       totalAmount,
       shippingAddress: finalShippingAddress,
       billingAddress: finalBillingAddress,
-      paymentMethod,
+      paymentMethod: paymentMethod.trim().toLowerCase(),
       shippingMethod,
       notes,
       customerNotes,
@@ -1001,9 +1028,8 @@ exports.createOrder = async (req, res) => {
     }
 
     // Reduce product quantities
-    for (const { productId, quantity } of productQuantities) {
-      const product = await Product.findByPk(productId, { transaction });
-      product.quantity -= quantity;
+    for (const product of products) {
+      product.quantity -= productQuantities.get(product.id);
       await product.save({ transaction });
     }
 
@@ -1078,7 +1104,7 @@ exports.createOrder = async (req, res) => {
     });
 
   } catch (error) {
-    await transaction.rollback();
+    if (!transaction.finished) await transaction.rollback();
     console.error("Error creating order:", error);
     res.status(500).json({
       success: false,
@@ -1087,163 +1113,6 @@ exports.createOrder = async (req, res) => {
   }
 };
 
-// ====================== CREATE PAYMENT INTENT ======================
-exports.createPaymentIntent = async (req, res) => {
-  try {
-    const { orderId } = req.body;
-    const userId = req.user.id;
-
-    // Verify order belongs to user
-    const order = await Order.findOne({
-      where: { id: orderId, userId },
-      include: [{
-        model: User,
-        as: 'user',
-        attributes: ['id', 'name', 'email']
-      }]
-    });
-
-    if (!order) {
-      return res.status(404).json({
-        success: false,
-        error: "Order not found"
-      });
-    }
-
-    if (order.paymentStatus === 'paid') {
-      return res.status(400).json({
-        success: false,
-        error: "Order is already paid"
-      });
-    }
-
-    // Create payment intent with Stripe
-    const paymentResult = await stripeService.createPaymentIntent(
-      order.totalAmount,
-      'usd',
-      {
-        orderId: order.id.toString(),
-        userId: userId.toString(),
-        orderNumber: order.orderNumber
-      }
-    );
-
-    if (!paymentResult.success) {
-      return res.status(400).json({
-        success: false,
-        error: paymentResult.error
-      });
-    }
-
-    // Update order with payment intent ID
-    await order.update({
-      paymentIntentId: paymentResult.paymentIntentId
-    });
-
-    res.status(200).json({
-      success: true,
-      data: {
-        clientSecret: paymentResult.clientSecret,
-        paymentIntentId: paymentResult.paymentIntentId,
-        amount: order.totalAmount,
-        order: order
-      }
-    });
-
-  } catch (error) {
-    console.error("Error creating payment intent:", error);
-    res.status(500).json({
-      success: false,
-      error: error.message
-    });
-  }
-};
-
-// ====================== CONFIRM PAYMENT ======================
-exports.confirmPayment = async (req, res) => {
-  const transaction = await db.sequelize.transaction();
-  
-  try {
-    const { orderId, paymentIntentId } = req.body;
-    const userId = req.user.id;
-
-    // Verify order belongs to user
-    const order = await Order.findOne({
-      where: { id: orderId, userId },
-      transaction
-    });
-
-    if (!order) {
-      await transaction.rollback();
-      return res.status(404).json({
-        success: false,
-        error: "Order not found"
-      });
-    }
-
-    // Confirm payment with Stripe
-    const paymentResult = await stripeService.confirmPaymentIntent(paymentIntentId);
-
-    if (!paymentResult.success) {
-      await transaction.rollback();
-      return res.status(400).json({
-        success: false,
-        error: paymentResult.error
-      });
-    }
-
-    if (paymentResult.status === 'succeeded') {
-      // Update order status
-      await order.update({
-        paymentStatus: 'paid',
-        status: 'confirmed',
-        completedAt: new Date()
-      }, { transaction });
-
-      // Update invoice status
-      await Invoice.update({
-        status: 'paid'
-      }, {
-        where: { orderId: order.id },
-        transaction
-      });
-
-      // Add to order history
-      await OrderHistory.create({
-        orderId: order.id,
-        status: 'confirmed',
-        notes: 'Payment confirmed successfully'
-      }, { transaction });
-
-      await transaction.commit();
-
-      // Update sales analytics
-      await updateSalesAnalytics();
-
-      res.status(200).json({
-        success: true,
-        message: "Payment confirmed successfully",
-        data: order
-      });
-    } else {
-      await transaction.rollback();
-      res.status(400).json({
-        success: false,
-        error: `Payment not completed. Status: ${paymentResult.status}`
-      });
-    }
-
-  } catch (error) {
-    await transaction.rollback();
-    console.error("Error confirming payment:", error);
-    res.status(500).json({
-      success: false,
-      error: error.message
-    });
-  }
-};
-
-// ====================== GET ORDERS ======================
 exports.getOrders = async (req, res) => {
   try {
     const { userId, page = 1, limit = 10, status, paymentStatus, startDate, endDate } = req.query;
@@ -1364,7 +1233,7 @@ exports.getOrder = async (req, res) => {
     }
 
     // Users can only view their own orders unless admin
-    if (order.userId !== userId && req.user.role !== 'admin') {
+    if (order.userId !== userId && !isStaff(req.user)) {
       return res.status(403).json({
         success: false,
         error: "Access denied"
@@ -1393,13 +1262,23 @@ exports.updateOrderStatus = async (req, res) => {
     const { id } = req.params;
     const { status, notes } = req.body;
 
-    const order = await Order.findByPk(id, { transaction });
+    const order = await Order.findByPk(id, { transaction, lock: transaction.LOCK.UPDATE });
     if (!order) {
       await transaction.rollback();
       return res.status(404).json({
         success: false,
         error: "Order not found"
       });
+    }
+
+    if (status === order.status) {
+      await transaction.commit();
+      return res.json({ success: true, data: order });
+    }
+    const nextStatus = { confirmed: "processing", processing: "shipped", shipped: "delivered" };
+    if (!Object.hasOwn(nextStatus, order.status) || nextStatus[order.status] !== status) {
+      await transaction.rollback();
+      return res.status(409).json({ success: false, error: "Invalid fulfillment status transition" });
     }
 
     // Update order status
@@ -1433,7 +1312,7 @@ exports.updateOrderStatus = async (req, res) => {
     });
 
   } catch (error) {
-    await transaction.rollback();
+    if (!transaction.finished) await transaction.rollback();
     console.error("Error updating order status:", error);
     res.status(500).json({
       success: false,
@@ -1451,12 +1330,7 @@ exports.cancelOrder = async (req, res) => {
     const { reason } = req.body;
     const userId = req.user.id;
 
-    const order = await Order.findByPk(id, {
-      include: [{
-        model: OrderItem,
-        as: 'items'
-      }]
-    }, { transaction });
+    const order = await Order.findByPk(id, { transaction, lock: transaction.LOCK.UPDATE });
 
     if (!order) {
       await transaction.rollback();
@@ -1467,7 +1341,7 @@ exports.cancelOrder = async (req, res) => {
     }
 
     // Users can only cancel their own orders unless admin
-    if (order.userId !== userId && req.user.role !== 'admin') {
+    if (order.userId !== userId && !isStaff(req.user)) {
       await transaction.rollback();
       return res.status(403).json({
         success: false,
@@ -1484,20 +1358,19 @@ exports.cancelOrder = async (req, res) => {
       });
     }
 
-    // Restore product quantities
-    for (const item of order.items) {
-      const product = await Product.findByPk(item.productId, { transaction });
-      if (product) {
-        product.quantity += item.quantity;
-        await product.save({ transaction });
-      }
+    let paymentStatus = "failed";
+    if (order.paymentStatus === "paid" || (order.paymentIntentId && order.paymentStatus !== "refunded")) {
+      await transaction.rollback();
+      return res.status(409).json({ success: false, error: "Reconcile the payment before cancelling this order" });
+    } else if (order.paymentStatus === "refunded" || order.paymentStatus === "partially_refunded") {
+      paymentStatus = order.paymentStatus;
     }
 
-    // Update order status
-    await order.update({ 
-      status: 'cancelled',
-      paymentStatus: order.paymentStatus === 'paid' ? 'refunded' : 'failed'
-    }, { transaction });
+    const items = await OrderItem.findAll({ where: { orderId: id }, order: [["productId", "ASC"]], transaction });
+    for (const item of items) {
+      await Product.increment("quantity", { by: item.quantity, where: { id: item.productId }, transaction });
+    }
+    await order.update({ status: "cancelled", paymentStatus }, { transaction });
 
     // Update invoice status
     await Invoice.update({
@@ -1514,16 +1387,6 @@ exports.cancelOrder = async (req, res) => {
       notes: reason || 'Order cancelled by user'
     }, { transaction });
 
-    // Process refund if payment was made
-    if (order.paymentStatus === 'paid' && order.paymentIntentId) {
-      try {
-        await stripeService.createRefund(order.paymentIntentId);
-      } catch (refundError) {
-        console.error("Error processing refund:", refundError);
-        // Continue with cancellation even if refund fails
-      }
-    }
-
     await transaction.commit();
 
     // Update sales analytics
@@ -1536,7 +1399,7 @@ exports.cancelOrder = async (req, res) => {
     });
 
   } catch (error) {
-    await transaction.rollback();
+    if (!transaction.finished) await transaction.rollback();
     console.error("Error cancelling order:", error);
     res.status(500).json({
       success: false,
@@ -1551,9 +1414,9 @@ exports.updatePaymentStatus = async (req, res) => {
   
   try {
     const { id } = req.params;
-    const { paymentStatus, paymentDetails } = req.body;
+    const { paymentStatus } = req.body;
 
-    const order = await Order.findByPk(id, { transaction });
+    const order = await Order.findByPk(id, { transaction, lock: transaction.LOCK.UPDATE });
     if (!order) {
       await transaction.rollback();
       return res.status(404).json({
@@ -1562,10 +1425,27 @@ exports.updatePaymentStatus = async (req, res) => {
       });
     }
 
+    if (order.paymentIntentId || !offlinePaymentMethods.has(order.paymentMethod?.toLowerCase())) {
+      await transaction.rollback();
+      return res.status(409).json({ success: false, error: "Only offline payments can be updated in CRM" });
+    }
+    if (order.paymentStatus === paymentStatus) {
+      await transaction.commit();
+      return res.json({ success: true, data: order });
+    }
+    const canUpdate = (paymentStatus === "paid" && order.status === "pending" && order.paymentStatus === "pending") ||
+      (paymentStatus === "failed" && order.status === "pending" && order.paymentStatus === "pending") ||
+      (["refunded", "partially_refunded"].includes(paymentStatus) &&
+        ["paid", "partially_refunded"].includes(order.paymentStatus));
+    if (!canUpdate) {
+      await transaction.rollback();
+      return res.status(409).json({ success: false, error: "Invalid offline payment status transition" });
+    }
+
     // Update payment status
     await order.update({ 
       paymentStatus,
-      ...(paymentStatus === 'paid' && { status: 'confirmed', completedAt: new Date() })
+      ...(paymentStatus === 'paid' && { status: 'confirmed' })
     }, { transaction });
 
     // Update invoice status
@@ -1599,7 +1479,7 @@ exports.updatePaymentStatus = async (req, res) => {
     });
 
   } catch (error) {
-    await transaction.rollback();
+    if (!transaction.finished) await transaction.rollback();
     console.error("Error updating payment status:", error);
     res.status(500).json({
       success: false,
@@ -1763,6 +1643,7 @@ async function getProductCostPrice(productId, sellerName) {
     if (!sellerName) return null;
 
     const SellerPriceModel = await db.getSellerPriceModel(sellerName);
+    if (!SellerPriceModel) return null;
     const priceRecord = await SellerPriceModel.findOne({
       where: { productId }
     });

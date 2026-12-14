@@ -1,7 +1,6 @@
 // server.js
 const express = require("express");
 const cors = require("cors");
-const cookieParser = require("cookie-parser");
 const fs = require("fs");
 const path = require("path");
 const cron = require("node-cron");
@@ -13,6 +12,10 @@ require("dotenv").config({ path: path.join(__dirname, ".env") });
 const db = require("./config/db");
 
 const app = express();
+const { protect, admin } = require("./middleware/authMiddleware");
+const {
+  corsOptions, requireBrowserWriteOrigin, internalJobHeaders, isInternalJob, apiLimiter, syncLimiter
+} = require("./middleware/security");
 
 // --- Middleware ---
 app.use(
@@ -21,7 +24,6 @@ app.use(
     credentials: true,
   })
 );
-app.use(cookieParser());
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true, limit: "10mb" }));
 
@@ -33,7 +35,13 @@ if (!fs.existsSync(uploadsDir)) {
 }
 
 // Serve static files from uploads directory
-app.use("/uploads", express.static(uploadsDir));
+app.use("/uploads", (req, res, next) => {
+  let requested;
+  try { requested = decodeURIComponent(req.path); } catch { return res.sendStatus(400); }
+  if (!/^\/(?:products\/|profiles\/)?[^/\\]+\.(?:jpe?g|png|gif|webp)$/i.test(requested)) return res.sendStatus(404);
+  res.set("Content-Security-Policy", "default-src 'none'; sandbox");
+  return next();
+}, express.static(uploadsDir, { index: false, redirect: false, dotfiles: "deny" }));
 
 // --- Auto-register all routes in /routes ---
 const routesPath = path.join(__dirname, "routes");
@@ -284,7 +292,9 @@ const initializeCronJob = () => {
 };
 
 // Manual trigger endpoint for cron job
-app.get("/api/cron/trigger-import", async (req, res) => {
+app.use("/api/cron", protect, admin, syncLimiter);
+
+app.post("/api/cron/trigger-import", async (req, res) => {
   try {
     if (!cronInstance) {
       return res.status(503).json({
@@ -314,12 +324,12 @@ app.get("/api/cron/trigger-import", async (req, res) => {
 // Manual trigger: import products from FTP cache (SKU + Brand → Icecat). GET so you can run from browser for testing.
 const runFtpImportTrigger = async (req, res) => {
   try {
-    const limit = Math.min(parseInt(req.query.limit, 10) || 30, 100);
-    const base = `http://localhost:${process.env.PORT || 5051}`;
+    const limit = Math.min(Math.max(parseInt(req.body?.limit || req.query.limit, 10) || 30, 1), 100);
+    const base = `http://127.0.0.1:${process.env.PORT || 5051}`;
     const axiosRes = await axios.post(
       `${base}/api/products/import-from-ftp-cache?limit=${limit}&skip_existing=true`,
       {},
-      { timeout: 600000 }
+      { timeout: 600000, headers: internalJobHeaders, proxy: false, maxRedirects: 0 }
     );
     res.json(axiosRes.data);
   } catch (error) {
@@ -330,7 +340,6 @@ const runFtpImportTrigger = async (req, res) => {
     });
   }
 };
-app.get("/api/cron/trigger-ftp-import", runFtpImportTrigger);
 app.post("/api/cron/trigger-ftp-import", runFtpImportTrigger);
 
 // ---------- FTP cache fill: sync pages from vCloudTech API into DB cache (so cache grows toward full catalog) ----------
@@ -364,7 +373,7 @@ const runFtpCacheSyncTrigger = async (req, res) => {
     const page = parseInt(req.query?.page || req.body?.page, 10) || readFtpCacheSyncPage();
     const maxPages = Math.min(Math.max(parseInt(req.query?.max_pages || req.body?.max_pages, 10) || 1, 1), 50);
     const perPage = Math.min(Math.max(parseInt(req.query?.per_page || req.body?.per_page, 10) || 100, 1), 200);
-    const base = `http://localhost:${process.env.PORT || 5051}`;
+    const base = `http://127.0.0.1:${process.env.PORT || 5051}`;
     let totalUpserted = 0;
     let nextPage = page;
     for (let i = 0; i < maxPages; i++) {
@@ -372,7 +381,7 @@ const runFtpCacheSyncTrigger = async (req, res) => {
       const axiosRes = await axios.post(
         `${base}/api/ftpproducts/cache/sync`,
         { page: p, per_page: perPage, distributor: req.body?.distributor || req.query?.distributor },
-        { timeout: 120000 }
+        { timeout: 120000, headers: internalJobHeaders, proxy: false, maxRedirects: 0 }
       );
       const upserted = axiosRes.data?.upserted ?? 0;
       totalUpserted += upserted;
@@ -396,7 +405,6 @@ const runFtpCacheSyncTrigger = async (req, res) => {
     });
   }
 };
-app.get("/api/cron/trigger-ftp-cache-sync", runFtpCacheSyncTrigger);
 app.post("/api/cron/trigger-ftp-cache-sync", runFtpCacheSyncTrigger);
 
 // ---------- vCloudTech FTP catalog → Icecat: 1 page (50 products) per run, store only when both match; skip through 44k+ pages ----------
@@ -431,11 +439,11 @@ const runVcloudtechIcecatSync = async (req, res) => {
     const page = parseInt(req.query?.page || req.body?.page, 10) || readVcloudtechIcecatPage();
     const maxPages = Math.min(Math.max(parseInt(req.query?.max_pages || req.body?.max_pages, 10) || 1, 1), 10);
     const perPage = parseInt(req.query?.per_page || req.body?.per_page, 10) || PER_PAGE_FTP_ICECAT;
-    const base = `http://localhost:${process.env.PORT || 5051}`;
+    const base = `http://127.0.0.1:${process.env.PORT || 5051}`;
     const axiosRes = await axios.post(
       `${base}/api/products/sync-vcloudtech-to-icecat`,
       { page, per_page: Math.min(perPage, 100), max_pages: maxPages, distributor: req.body?.distributor || req.query?.distributor },
-      { timeout: 600000 }
+      { timeout: 600000, headers: internalJobHeaders, proxy: false, maxRedirects: 0 }
     );
     const data = axiosRes.data;
     const fetched = data?.summary?.fetched ?? 0;
@@ -453,7 +461,6 @@ const runVcloudtechIcecatSync = async (req, res) => {
   }
 };
 
-app.get("/api/cron/trigger-vcloudtech-icecat-sync", (req, res) => runVcloudtechIcecatSync(req, res));
 app.post("/api/cron/trigger-vcloudtech-icecat-sync", (req, res) => runVcloudtechIcecatSync(req, res));
 
 // Check cron job status
@@ -596,6 +603,17 @@ app.get("/api/cron/jobs", async (req, res) => {
 // NOTE: On Windows + Cursor IDE, ports like 5000/5001 can be occupied by Cursor's internal NodeService
 // which causes browsers/curl to hit the wrong process and show ERR_EMPTY_RESPONSE.
 // Use 5051 by default; you can still override via PORT env var.
+app.use((error, req, res, next) => {
+  if (res.headersSent) return next(error);
+  const status = Number.isInteger(error.status) && error.status >= 400 && error.status < 500
+    ? error.status : error.name === "MulterError" ? 400 : 500;
+  if (status === 500) console.error("Request failed:", error.name);
+  return res.status(status).json({
+    success: false,
+    error: status === 413 ? "Request too large" : status === 500 ? "Server error" : "Invalid request"
+  });
+});
+
 const PORT = process.env.PORT || 5051;
 
 const startServer = async () => {
@@ -633,20 +651,20 @@ const startServer = async () => {
     app.listen(PORT, "0.0.0.0", () => {
       console.log(`🚀 Server running on port ${PORT}`);
       console.log(`🌐 Environment: ${process.env.NODE_ENV || "development"}`);
-      console.log(`📊 API URL: http://localhost:${PORT}`);
-      console.log(`🛒 Cart API: http://localhost:${PORT}/api/carts`);
-      console.log(`📦 Order API: http://localhost:${PORT}/api/orders`);
+      console.log(`📊 API URL: http://127.0.0.1:${PORT}`);
+      console.log(`🛒 Cart API: http://127.0.0.1:${PORT}/api/carts`);
+      console.log(`📦 Order API: http://127.0.0.1:${PORT}/api/orders`);
       console.log(
-        `⏰ Product Import Cron: http://localhost:${PORT}/api/cron/status`
+        `⏰ Product Import Cron: http://127.0.0.1:${PORT}/api/cron/status`
       );
       console.log(
-        `🔔 Manual Trigger: http://localhost:${PORT}/api/cron/trigger-import`
+        `🔔 Manual Trigger: http://127.0.0.1:${PORT}/api/cron/trigger-import`
       );
       console.log(
-        `📥 FTP cache fill: http://localhost:${PORT}/api/cron/trigger-ftp-cache-sync`
+        `📥 FTP cache fill: http://127.0.0.1:${PORT}/api/cron/trigger-ftp-cache-sync`
       );
       console.log(
-        `🔄 FTP→Icecat (50/page, 44k pages): http://localhost:${PORT}/api/cron/trigger-vcloudtech-icecat-sync`
+        `🔄 FTP→Icecat (50/page, 44k pages): http://127.0.0.1:${PORT}/api/cron/trigger-vcloudtech-icecat-sync`
       );
       console.log(
         `📋 FTP+Icecat status (SKU+brand match): http://localhost:${PORT}/api/cron/ftp-icecat-status`
@@ -664,12 +682,12 @@ const startServer = async () => {
       if (runFtpImportOnStartup) {
         setTimeout(async () => {
           try {
-            const base = `http://localhost:${PORT}`;
+            const base = `http://127.0.0.1:${PORT}`;
             console.log("📥 [Testing] Running FTP cache import once...");
             const res = await axios.post(
               `${base}/api/products/import-from-ftp-cache?limit=30&skip_existing=true`,
               {},
-              { timeout: 600000 }
+              { timeout: 600000, headers: internalJobHeaders, proxy: false, maxRedirects: 0 }
             );
             const msg = res.data?.message || res.data;
             if (res.data?.results?.total === 0 && !res.data?.jobId)
@@ -692,11 +710,11 @@ const startServer = async () => {
         const run = async () => {
           console.log("🕒 [Cron] FTP cache auto-import tick (every 10 min) – running...");
           try {
-            const base = `http://localhost:${PORT}`;
+            const base = `http://127.0.0.1:${PORT}`;
             const res = await axios.post(
               `${base}/api/products/import-from-ftp-cache?limit=30&skip_existing=true`,
               {},
-              { timeout: 600000 }
+              { timeout: 600000, headers: internalJobHeaders, proxy: false, maxRedirects: 0 }
             );
             const msg = res.data?.message || res.data;
             console.log("✅ [Cron] FTP cache auto-import completed:", msg);
@@ -719,11 +737,11 @@ const startServer = async () => {
             console.log("🕒 [Cron] FTP cache fill – syncing next page from vCloudTech API...");
             try {
               const page = readFtpCacheSyncPage();
-              const base = `http://localhost:${PORT}`;
+              const base = `http://127.0.0.1:${PORT}`;
               const res = await axios.post(
                 `${base}/api/ftpproducts/cache/sync`,
                 { page, per_page: 100 },
-                { timeout: 120000 }
+                { timeout: 120000, headers: internalJobHeaders, proxy: false, maxRedirects: 0 }
               );
               const upserted = res.data?.upserted ?? 0;
               const nextPage = upserted === 0 ? 1 : page + 1;
@@ -735,7 +753,7 @@ const startServer = async () => {
           };
           run().catch((err) => console.error("❌ [Cron] FTP cache fill run error:", err.message));
         });
-        console.log("📥 FTP cache fill cron (" + ftpCacheCronSchedule + "). Manual: GET/POST /api/cron/trigger-ftp-cache-sync");
+        console.log("📥 FTP cache fill cron (" + ftpCacheCronSchedule + "). Manual: POST /api/cron/trigger-ftp-cache-sync");
       }
 
       // vCloudTech FTP catalog → Icecat: 1 page (50 products) per run; store only when both match; advance through 44k+ pages.
@@ -757,7 +775,7 @@ const startServer = async () => {
           };
           run().catch((err) => console.error("❌ [Cron] FTP→Icecat run error:", err.message));
         });
-        console.log("🔄 FTP→Icecat cron (" + vcloudtechIcecatSchedule + "): 50 products/page, store only when FTP+Icecat match. Manual: GET/POST /api/cron/trigger-vcloudtech-icecat-sync");
+        console.log("🔄 FTP→Icecat cron (" + vcloudtechIcecatSchedule + "): 50 products/page, store only when FTP+Icecat match. Manual: POST /api/cron/trigger-vcloudtech-icecat-sync");
       }
     });
   } catch (err) {
@@ -767,6 +785,7 @@ const startServer = async () => {
 };
 
 // Start the application
-startServer();
+if (require.main === module) startServer();
+module.exports = app;
 
 module.exports = app;

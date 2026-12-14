@@ -197,30 +197,21 @@ try {
 console.log("✅ Order management models loaded");
 
 // Store seller-specific models
-db.sellerPriceModels = {};
+db.sellerPriceModels = Object.create(null);
 
 // Function to get or create seller-specific price model
-db.getSellerPriceModel = async (sellerName) => {
-  const normalizedSellerName = sellerName.replace(/[^a-zA-Z0-9_]/g, "_");
+db.getSellerPriceModel = async (sellerName, { create = false } = {}) => {
+  if (typeof sellerName !== "string" || !sellerName.trim() || sellerName.length > 48) return null;
+  const name = sellerName.trim().replace(/[^a-zA-Z0-9_]/g, "_");
+  if (db.sellerPriceModels[name]) return db.sellerPriceModels[name];
+  const existing = (await db.getAllSellerTables()).includes(`product_prices_${name}`);
+  if (!existing && !create) return null;
 
-  if (!db.sellerPriceModels[normalizedSellerName]) {
-    console.log(`🆕 Creating price model for seller: ${normalizedSellerName}`);
-    db.sellerPriceModels[normalizedSellerName] = createProductPriceModel(
-      sequelize,
-      normalizedSellerName
-    );
-
-    // Apply associations
-    if (db.sellerPriceModels[normalizedSellerName].associate) {
-      db.sellerPriceModels[normalizedSellerName].associate(db);
-    }
-
-    // Sync the table
-    await db.sellerPriceModels[normalizedSellerName].sync();
-    console.log(`✅ Price table created for seller: ${normalizedSellerName}`);
-  }
-
-  return db.sellerPriceModels[normalizedSellerName];
+  const model = createProductPriceModel(sequelize, name);
+  model.associate?.(db);
+  if (!existing) await model.sync();
+  db.sellerPriceModels[name] = model;
+  return model;
 };
 
 // Function to get all seller tables
@@ -261,6 +252,7 @@ db.getAllSellers = async () => {
 db.getSellerRecordCount = async (sellerName) => {
   try {
     const SellerPriceModel = await db.getSellerPriceModel(sellerName);
+    if (!SellerPriceModel) return 0;
     return await SellerPriceModel.count();
   } catch (error) {
     console.error(`Error getting record count for ${sellerName}:`, error);

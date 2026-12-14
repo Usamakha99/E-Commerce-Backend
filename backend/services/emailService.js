@@ -1,33 +1,22 @@
+const { escapeHtml } = require("../utils/inputSafety");
 
 const nodemailer = require('nodemailer');
 
 class EmailService {
   constructor() {
-    // Create transporter with proper configuration
-    this.transporter = nodemailer.createTransport({
-      host: process.env.SMTP_HOST || 'smtp.gmail.com',
-      port: process.env.SMTP_PORT || 587,
-      secure: false, // true for 465, false for other ports
-      auth: {
-        user: process.env.SMTP_USER,
-        pass: process.env.SMTP_PASS,
-      },
-    });
-
-    // Verify transporter configuration
-    this.verifyTransporter();
-  }
-
-  async verifyTransporter() {
-    try {
-      await this.transporter.verify();
-      console.log('✅ SMTP transporter is ready to send emails');
-    } catch (error) {
-      console.error('❌ SMTP transporter verification failed:', error);
-    }
+    const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS } = process.env;
+    const port = Number(SMTP_PORT || 587);
+    this.transporter = SMTP_HOST && SMTP_USER && SMTP_PASS
+      ? nodemailer.createTransport({
+        host: SMTP_HOST, port, secure: port === 465, requireTLS: port !== 465,
+        auth: { user: SMTP_USER, pass: SMTP_PASS },
+        connectionTimeout: 5000, socketTimeout: 10000
+      })
+      : null;
   }
 
   async sendVerificationEmail(email, verificationCode, userName) {
+    if (!this.transporter || process.env.CRM_ACCOUNT_EMAIL_ENABLED !== "true") return { success: false };
     try {
       const mailOptions = {
         from: `"${process.env.APP_NAME || 'E-Commerce'}" <${process.env.SMTP_FROM || process.env.SMTP_USER}>`,
@@ -37,8 +26,7 @@ class EmailService {
       };
 
       const result = await this.transporter.sendMail(mailOptions);
-      console.log(`✅ Verification email sent to ${email}, Message ID: ${result.messageId}`);
-      return { success: true, messageId: result.messageId };
+            return { success: true, messageId: result.messageId };
     } catch (error) {
       console.error('❌ Error sending verification email:', error);
       return { success: false, error: error.message };
@@ -46,6 +34,7 @@ class EmailService {
   }
 
   async sendWelcomeEmail(email, userName) {
+    if (!this.transporter || process.env.CRM_ACCOUNT_EMAIL_ENABLED !== "true") return { success: false };
     try {
       const mailOptions = {
         from: `"${process.env.APP_NAME || 'E-Commerce'}" <${process.env.SMTP_FROM || process.env.SMTP_USER}>`,
@@ -55,8 +44,7 @@ class EmailService {
       };
 
       const result = await this.transporter.sendMail(mailOptions);
-      console.log(`✅ Welcome email sent to ${email}, Message ID: ${result.messageId}`);
-      return { success: true, messageId: result.messageId };
+            return { success: true, messageId: result.messageId };
     } catch (error) {
       console.error('❌ Error sending welcome email:', error);
       return { success: false, error: error.message };
@@ -96,7 +84,7 @@ class EmailService {
             <h1>Verify Your Email Address</h1>
           </div>
           <div class="content">
-            <h2>Hello ${userName},</h2>
+            <h2>Hello ${escapeHtml(userName)},</h2>
             <p>Thank you for registering with our e-commerce platform. To complete your registration, please use the following verification code:</p>
             
             <div style="text-align: center;">
@@ -143,7 +131,7 @@ class EmailService {
             <h1>Welcome to ${process.env.APP_NAME || 'Our E-Commerce Platform'}!</h1>
           </div>
           <div class="content">
-            <h2>Hello ${userName},</h2>
+            <h2>Hello ${escapeHtml(userName)},</h2>
             <p>Your account has been successfully verified and is now active!</p>
             
             <p>You can now enjoy all the features of our platform:</p>
@@ -174,11 +162,11 @@ class EmailService {
     `;
   }
 
-  async sendInquiryNotificationEmail(inquiryData, adminEmail = null, dashboardBaseUrl = null) {
+  async sendInquiryNotificationEmail(inquiryData, adminEmail = null) {
     try {
       // Priority: 1. adminEmail parameter, 2. ADMIN_EMAIL env, 3. SMTP_USER as fallback
       const recipientEmail = adminEmail || process.env.ADMIN_EMAIL || process.env.SMTP_USER;
-
+      
       if (!recipientEmail) {
         console.error('❌ No admin email configured');
         return { success: false, error: 'No admin email configured' };
@@ -196,24 +184,6 @@ class EmailService {
       return { success: true, messageId: result.messageId };
     } catch (error) {
       console.error('❌ Error sending inquiry notification email:', error);
-      return { success: false, error: error.message };
-    }
-  }
-
-  async sendInquiryConfirmationEmail(inquiryData) {
-    try {
-      const mailOptions = {
-        from: `"${process.env.APP_NAME || 'E-Commerce'}" <${process.env.SMTP_FROM || process.env.SMTP_USER}>`,
-        to: inquiryData.email,
-        subject: 'Thank You for Your Inquiry',
-        html: this.getInquiryConfirmationEmailTemplate(inquiryData),
-      };
-
-      const result = await this.transporter.sendMail(mailOptions);
-      console.log(`✅ Inquiry confirmation email sent to ${inquiryData.email}, Message ID: ${result.messageId}`);
-      return { success: true, messageId: result.messageId };
-    } catch (error) {
-      console.error('❌ Error sending inquiry confirmation email:', error);
       return { success: false, error: error.message };
     }
   }
@@ -266,58 +236,58 @@ class EmailService {
             <div class="info-box">
               <div class="info-row">
                 <span class="info-label">Name:</span>
-                <span class="info-value">${inquiry.firstName} ${inquiry.lastName}</span>
+                <span class="info-value">${escapeHtml(inquiry.firstName)} ${escapeHtml(inquiry.lastName)}</span>
               </div>
               <div class="info-row">
                 <span class="info-label">Username:</span>
-                <span class="info-value">${inquiry.username}</span>
+                <span class="info-value">${escapeHtml(inquiry.username)}</span>
               </div>
               <div class="info-row">
                 <span class="info-label">Email:</span>
-                <span class="info-value">${inquiry.email}</span>
+                <span class="info-value">${escapeHtml(inquiry.email)}</span>
               </div>
               ${inquiry.companyName ? `
               <div class="info-row">
                 <span class="info-label">Company:</span>
-                <span class="info-value">${inquiry.companyName}</span>
+                <span class="info-value">${escapeHtml(inquiry.companyName)}</span>
               </div>
               ` : ''}
               ${inquiry.city ? `
               <div class="info-row">
                 <span class="info-label">City:</span>
-                <span class="info-value">${inquiry.city}</span>
+                <span class="info-value">${escapeHtml(inquiry.city)}</span>
               </div>
               ` : ''}
               <div class="info-row">
                 <span class="info-label">Country:</span>
-                <span class="info-value">${inquiry.country}</span>
+                <span class="info-value">${escapeHtml(inquiry.country)}</span>
               </div>
               <div class="info-row">
                 <span class="info-label">Inquiry Type:</span>
-                <span class="info-value">${helpTypeLabels[inquiry.helpType] || inquiry.helpType}</span>
+                <span class="info-value">${escapeHtml(helpTypeLabels[inquiry.helpType] || inquiry.helpType)}</span>
               </div>
               ${inquiry.productName ? `
               <div class="info-row">
                 <span class="info-label">Product:</span>
-                <span class="info-value">${inquiry.productName}</span>
+                <span class="info-value">${escapeHtml(inquiry.productName)}</span>
               </div>
               ` : ''}
               ${inquiry.product?.sku ? `
               <div class="info-row">
                 <span class="info-label">SKU:</span>
-                <span class="info-value">${inquiry.product.sku}</span>
+                <span class="info-value">${escapeHtml(inquiry.product.sku)}</span>
               </div>
               ` : ''}
               ${inquiry.message ? `
               <div class="info-row" style="flex-direction: column; border-bottom: none;">
                 <span class="info-label" style="margin-bottom: 8px;">Message:</span>
-                <span class="info-value">${inquiry.message}</span>
+                <span class="info-value">${escapeHtml(inquiry.message)}</span>
               </div>
               ` : ''}
             </div>
 
             <p style="margin-top: 20px;">
-              <strong>Inquiry ID:</strong> #${inquiry.id}<br>
+              <strong>Inquiry ID:</strong> #${escapeHtml(inquiry.id)}<br>
               <strong>Submitted:</strong> ${new Date(inquiry.createdAt).toLocaleString()}
             </p>
 
@@ -328,7 +298,7 @@ class EmailService {
             </p>
           </div>
           <div class="footer">
-            <p>This is an automated notification. Please respond to the customer at: ${inquiry.email}</p>
+            <p>This is an automated notification. Please respond to the customer at: ${escapeHtml(inquiry.email)}</p>
           </div>
         </div>
       </body>
@@ -336,75 +306,6 @@ class EmailService {
     `;
   }
 
-  getInquiryConfirmationEmailTemplate(inquiry) {
-    const helpTypeLabels = {
-      pricing: 'Volume Pricing',
-      shipping: 'Shipping Options',
-      specs: 'Product Specifications',
-      availability: 'Product Availability',
-      other: 'Other'
-    };
-
-    // Get SKU from product if available
-    const productSku = inquiry.product?.sku || null;
-    const productInfo = inquiry.productName 
-      ? `${inquiry.productName}${productSku ? ` (SKU: ${productSku})` : ''}`
-      : '';
-
-    return `
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <meta charset="utf-8">
-        <style>
-          body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; margin: 0; padding: 0; }
-          .container { max-width: 600px; margin: 0 auto; padding: 20px; }
-          .header { background: #28a745; color: white; padding: 20px; text-align: center; border-radius: 8px 8px 0 0; }
-          .content { background: #f9f9f9; padding: 30px; border-radius: 0 0 8px 8px; }
-          .info-box { background: white; padding: 15px; margin: 15px 0; border-radius: 5px; border-left: 4px solid #28a745; }
-          .footer { text-align: center; padding: 20px; color: #666; font-size: 12px; }
-          .product-details { background: #e8f5e9; padding: 12px; margin: 10px 0; border-radius: 4px; }
-        </style>
-      </head>
-      <body>
-        <div class="container">
-          <div class="header">
-            <h1>Thank You for Your Inquiry!</h1>
-          </div>
-          <div class="content">
-            <h2>Hello ${inquiry.firstName},</h2>
-            
-            <p>We have received your inquiry regarding <strong>${helpTypeLabels[inquiry.helpType] || inquiry.helpType}</strong>${productInfo ? ` for <strong>${productInfo}</strong>` : ''}.</p>
-            
-            ${productInfo ? `
-            <div class="product-details">
-              <p style="margin: 0;"><strong>Product:</strong> ${inquiry.productName}</p>
-              ${productSku ? `<p style="margin: 5px 0 0 0;"><strong>SKU:</strong> ${productSku}</p>` : ''}
-            </div>
-            ` : ''}
-            
-            <div class="info-box">
-              <p><strong>Inquiry ID:</strong> #${inquiry.id}</p>
-              <p><strong>Submitted:</strong> ${new Date(inquiry.createdAt).toLocaleString()}</p>
-              <p><strong>Status:</strong> Pending Review</p>
-            </div>
-
-            <p>Our team will review your inquiry and get back to you within 24-48 hours at <strong>${inquiry.email}</strong>.</p>
-
-            <p>If you have any urgent questions, please feel free to contact us directly.</p>
-            
-            <p>Best regards,<br>The ${process.env.APP_NAME || 'E-Commerce'} Team</p>
-          </div>
-          <div class="footer">
-            <p>This email was sent automatically. Please do not reply to this email.</p>
-          </div>
-        </div>
-      </body>
-      </html>
-    `;
-  }
-
-  // Test email configuration
   async testEmailConfiguration() {
     try {
       const testEmail = process.env.SMTP_USER;

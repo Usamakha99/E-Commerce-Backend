@@ -1,12 +1,17 @@
 
+const { sanitizeRichText } = require("../utils/inputSafety");
 const db = require('../config/db');
 const Brand = db.Brand;
 const Product = db.Product;
 const { Op } = require('sequelize');
 
+function brandFields({ title, short_descp, meta_descp }) {
+  return { title, short_descp: sanitizeRichText(short_descp), meta_descp: sanitizeRichText(meta_descp) };
+}
+
 exports.createBrand = async (req, res) => {
   try {
-    const brand = await Brand.create(req.body);
+    const brand = await Brand.create(brandFields(req.body));
     res.status(201).json(brand);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -74,7 +79,7 @@ exports.updateBrand = async (req, res) => {
     const brand = await Brand.findByPk(req.params.id);
     if (!brand) return res.status(404).json({ error: 'Brand not found' });
 
-    await brand.update(req.body);
+    await brand.update(brandFields(req.body));
     res.json(brand);
   } catch (err) {
     res.status(500).json({ error: err.message });

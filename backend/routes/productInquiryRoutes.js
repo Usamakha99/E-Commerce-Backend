@@ -10,7 +10,12 @@ const {
 } = require("../controllers/productInquiryController");
 
 // CRUD routes
-router.post("/", createProductInquiry);
+const { protect, admin } = require("../middleware/authMiddleware");
+
+const { inquiryLimiter } = require("../middleware/security");
+const { requireHuman, limitPublicForm } = require("../middleware/publicForms");
+router.post("/", inquiryLimiter, requireHuman("quote"), limitPublicForm("quote"), createProductInquiry);
+router.use(protect, admin);
 router.get("/", getProductInquiries);
 router.get("/stats", getInquiryStats);
 router.get("/:id", getProductInquiry);

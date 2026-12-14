@@ -1,3 +1,4 @@
+const { sanitizeRichText } = require("../utils/inputSafety");
 const db = require("../config/db");
 const { Op } = require("sequelize");
 const AIAgent = db.AIAgent;
@@ -99,8 +100,8 @@ exports.createAIAgent = async (req, res) => {
       slug,
       provider,
       logo,
-      shortDescription,
-      description,
+      shortDescription: sanitizeRichText(shortDescription),
+      description: sanitizeRichText(description),
       overview,
       highlights: normalizeHighlightsForDb(highlights) ?? "",
       badges: badges || [],
@@ -456,8 +457,8 @@ exports.updateAIAgent = async (req, res) => {
       slug: req.body.slug || agent.slug,
       provider,
       logo,
-      shortDescription,
-      description,
+      shortDescription: sanitizeRichText(shortDescription),
+      description: sanitizeRichText(description),
       overview,
       ...(nextHighlights !== undefined ? { highlights: nextHighlights } : {}),
       badges,

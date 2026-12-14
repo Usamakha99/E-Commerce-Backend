@@ -4,6 +4,7 @@ const { Op } = require("sequelize");
 const multer = require("multer");
 const path = require("path");
 const fs = require("fs");
+const { randomUUID } = require("node:crypto");
 const xlsx = require("xlsx");
 
 // Configure multer for price file uploads
@@ -16,7 +17,7 @@ const storage = multer.diskStorage({
     cb(null, uploadDir);
   },
   filename: (req, file, cb) => {
-    const timestamp = Date.now();
+    const timestamp = randomUUID();
     const ext = path.extname(file.originalname);
     cb(null, `price_${timestamp}${ext}`);
   },
@@ -24,7 +25,7 @@ const storage = multer.diskStorage({
 
 const upload = multer({
   storage: storage,
-  limits: { fileSize: 10 * 1024 * 1024 },
+  limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 3, parts: 4 },
   fileFilter: (req, file, cb) => {
     const allowedTypes = [
       "text/csv",
@@ -82,7 +83,8 @@ exports.addOrUpdatePrice = async (req, res) => {
     }
 
     // Get seller-specific price model
-    const SellerPriceModel = await db.getSellerPriceModel(sellerName);
+    const SellerPriceModel = await db.getSellerPriceModel(sellerName, { create: true });
+    if (!SellerPriceModel) return res.status(400).json({ success: false, error: "Invalid seller name" });
 
     const existingPrice = await SellerPriceModel.findOne({
       where: {
@@ -156,7 +158,7 @@ exports.bulkImportPrices = async (req, res) => {
 
     const { sellerName, source = "excel" } = req.body;
     
-    if (!sellerName) {
+    if (typeof sellerName !== "string" || !sellerName.trim() || sellerName.length > 48) {
       if (req.file && fs.existsSync(req.file.path)) {
         fs.unlinkSync(req.file.path);
       }
@@ -195,7 +197,8 @@ exports.bulkImportPrices = async (req, res) => {
       console.log(`🔄 Processing ${priceData.length} price records for seller: ${sellerName}`);
 
       // Get seller-specific price model
-      const SellerPriceModel = await db.getSellerPriceModel(sellerName);
+      const SellerPriceModel = await db.getSellerPriceModel(sellerName, { create: true });
+      if (!SellerPriceModel) return res.status(400).json({ success: false, error: "Invalid seller name" });
 
       const results = {
         total: priceData.length,
@@ -345,6 +348,7 @@ exports.getPricesBySeller = async (req, res) => {
 
     // Get seller-specific price model
     const SellerPriceModel = await db.getSellerPriceModel(sellerName);
+    if (!SellerPriceModel) return res.status(404).json({ success: false, error: "Seller not found" });
 
     const whereClause = { sellerName };
     
@@ -473,6 +477,7 @@ exports.getProductPrices = async (req, res) => {
     if (sellerName) {
       // Get prices from specific seller table
       const SellerPriceModel = await db.getSellerPriceModel(sellerName);
+      if (!SellerPriceModel) return res.status(404).json({ success: false, error: "Seller not found" });
       prices = await SellerPriceModel.findAll({
         where: { productId },
         include: [
@@ -489,6 +494,7 @@ exports.getProductPrices = async (req, res) => {
       const sellers = await db.getAllSellers();
       for (const seller of sellers) {
         const SellerPriceModel = await db.getSellerPriceModel(seller);
+        if (!SellerPriceModel) continue;
         const sellerPrices = await SellerPriceModel.findAll({
           where: { productId },
           include: [
@@ -537,6 +543,7 @@ exports.getPricesBySku = async (req, res) => {
     if (sellerName) {
       // Get prices from specific seller table
       const SellerPriceModel = await db.getSellerPriceModel(sellerName);
+      if (!SellerPriceModel) return res.status(404).json({ success: false, error: "Seller not found" });
       const whereClause = { sku };
       
       if (inStock === "true") {
@@ -561,6 +568,7 @@ exports.getPricesBySku = async (req, res) => {
       const sellers = await db.getAllSellers();
       for (const seller of sellers) {
         const SellerPriceModel = await db.getSellerPriceModel(seller);
+        if (!SellerPriceModel) continue;
         const whereClause = { sku };
         
         if (inStock === "true") {
@@ -627,6 +635,7 @@ exports.getBestPrice = async (req, res) => {
     
     for (const seller of sellers) {
       const SellerPriceModel = await db.getSellerPriceModel(seller);
+      if (!SellerPriceModel) continue;
       const whereClause = { sku };
       
       if (includeOutOfStock === "false") {
@@ -704,6 +713,7 @@ exports.updatePrice = async (req, res) => {
 
     // Get seller-specific price model
     const SellerPriceModel = await db.getSellerPriceModel(sellerName);
+    if (!SellerPriceModel) return res.status(404).json({ success: false, error: "Seller not found" });
 
     const priceRecord = await SellerPriceModel.findByPk(id);
     if (!priceRecord) {
@@ -750,6 +760,7 @@ exports.deletePrice = async (req, res) => {
 
     // Get seller-specific price model
     const SellerPriceModel = await db.getSellerPriceModel(sellerName);
+    if (!SellerPriceModel) return res.status(404).json({ success: false, error: "Seller not found" });
 
     const priceRecord = await SellerPriceModel.findByPk(id);
     if (!priceRecord) {
@@ -781,12 +792,13 @@ exports.comparePrices = async (req, res) => {
     const { sellers } = req.query;
 
     let prices = [];
-    const sellerArray = sellers ? (Array.isArray(sellers) ? sellers : sellers.split(',')) : [];
+    const sellerArray = sellers ? (Array.isArray(sellers) ? sellers : sellers.split(',')).slice(0, 30) : [];
 
     if (sellerArray.length > 0) {
       // Get prices from specific sellers
       for (const sellerName of sellerArray) {
         const SellerPriceModel = await db.getSellerPriceModel(sellerName);
+        if (!SellerPriceModel) continue;
         const sellerPrices = await SellerPriceModel.findAll({
           where: { sku },
           include: [
@@ -804,6 +816,7 @@ exports.comparePrices = async (req, res) => {
       const allSellers = await db.getAllSellers();
       for (const sellerName of allSellers) {
         const SellerPriceModel = await db.getSellerPriceModel(sellerName);
+        if (!SellerPriceModel) continue;
         const sellerPrices = await SellerPriceModel.findAll({
           where: { sku },
           include: [

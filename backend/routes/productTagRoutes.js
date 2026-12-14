@@ -1,5 +1,6 @@
 const express = require("express");
 const router = express.Router();
+const { protect, admin } = require("../middleware/authMiddleware");
 const {
   createProductTag,
   getProductTags,
@@ -11,15 +12,15 @@ const {
 } = require("../controllers/productTagController");
 
 // CRUD routes
-router.post("/", createProductTag);
+router.post("/", protect, admin, createProductTag);
 router.get("/", getProductTags);
 router.get("/:id", getProductTag);
-router.put("/:id", updateProductTag);
-router.delete("/:id", deleteProductTag);
+router.put("/:id", protect, admin, updateProductTag);
+router.delete("/:id", protect, admin, deleteProductTag);
 
 // Product association routes
-router.post("/:id/products", addProductsToTag);
-router.post("/:id/products/remove", removeProductsFromTag);
+router.post("/:id/products", protect, admin, addProductsToTag);
+router.post("/:id/products/remove", protect, admin, removeProductsFromTag);
 
 module.exports = router;
 

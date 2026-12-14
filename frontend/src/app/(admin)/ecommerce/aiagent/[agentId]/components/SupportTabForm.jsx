@@ -1,3 +1,4 @@
+import { safeWebHref } from "@/utils/safeWebHref";
 import { useState, useEffect } from 'react';
 import { Col, Row, Form, Button } from 'react-bootstrap';
 import IconifyIcon from '@/components/wrappers/IconifyIcon';
@@ -140,7 +141,7 @@ const SupportTabForm = ({ agent, onUpdate }) => {
                         <p style={{ marginBottom: '12px' }}>
                           For additional information please visit{' '}
                           <a
-                            href={vendorSupport.website}
+                            href={safeWebHref(vendorSupport.website)}
                             target="_blank"
                             rel="noopener noreferrer"
                             style={{
@@ -224,7 +225,7 @@ const SupportTabForm = ({ agent, onUpdate }) => {
                   {awsSupport.buttonLink && (
                     <Button
                       variant="outline-primary"
-                      href={awsSupport.buttonLink}
+                      href={safeWebHref(awsSupport.buttonLink)}
                       target="_blank"
                       rel="noopener noreferrer"
                       style={{

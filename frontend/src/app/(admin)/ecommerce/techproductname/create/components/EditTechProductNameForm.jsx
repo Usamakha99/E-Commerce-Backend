@@ -5,7 +5,7 @@ import * as yup from "yup";
 import toast from "react-hot-toast";
 import TextFormInput from "@/components/form/TextFormInput";
 import IconifyIcon from "@/components/wrappers/IconifyIcon";
-import axios from "axios";
+import api from "@/http/api";
 
 const schema = yup.object({
   title: yup.string().required("TechProductName title is required"),
@@ -25,8 +25,8 @@ const EditTechProductNameForm = ({ techProductName, onSuccess, onCancel }) => {
 
   const onSubmit = async (formData) => {
     try {
-      const res = await axios.put(
-        `${import.meta.env.VITE_BACKEND_URL}/api/techProductNames/${techProductName.id}`,
+      const res = await api.put(
+        `/api/techproductnames/${techProductName.id}`,
         formData
       );
 

@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useForm, Controller } from 'react-hook-form';
 import ReactQuill from 'react-quill';
 import * as yup from 'yup';
-import axios from 'axios';
+import api from "@/http/api";
 import toast from 'react-hot-toast';
 
 import SelectFormInput from '@/components/form/SelectFormInput';
@@ -68,8 +68,8 @@ const GeneralDetailsForm = ({ onSuccess }) => {
         status: formData.radio || 'Online'
       };
 
-      await axios.post(
-        `${import.meta.env.VITE_BACKEND_URL}/api/techProductNames`,
+      await api.post(
+        `/api/techproductnames`,
         payload
       );
 

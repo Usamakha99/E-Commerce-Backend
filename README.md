@@ -34,7 +34,7 @@ A comprehensive CRM and E-commerce management system with AI Agent marketplace c
 ## 📦 Installation
 
 ### Prerequisites
-- Node.js (v18+)
+- Node.js (v20+)
 - PostgreSQL or MySQL
 - npm or yarn
 
@@ -49,9 +49,18 @@ npm run dev
 ### Frontend Setup
 ```bash
 cd frontend
-npm install
+npm ci --legacy-peer-deps
 npm run dev
 ```
+
+### Security configuration
+
+- Set backend `CORS_ORIGIN` to the comma-separated, exact origins of the deployed dashboard and any browser storefront. Set frontend `VITE_API_URL` to the API URL before building. The local defaults are `http://localhost:5174` for the dashboard and `http://localhost:5051` for the API. The Vite production build includes a Content Security Policy using the configured API origin.
+- Use HTTPS in production. CRM uses HttpOnly session cookies. Put the dashboard and API on the same site to use the default `SameSite=Lax`. For a cross-site deployment, `CRM_COOKIE_SAME_SITE=none` requires HTTPS and browser support for cross-site cookies. Set `CRM_TRUST_PROXY` only to the actual reverse proxy addresses or trusted subnets so IP limits use the correct client IP.
+- Set `JWT_SECRET` to a strong random secret. The backend creates the `auth_sessions` table during startup, so the database role needs permission to create it on the first deploy. Existing sessions require a fresh login. Review existing elevated accounts before deployment and assign staff roles through an authorized administrative process.
+- CRM accepts offline orders with cash, bank transfer, or check. Staff manage payment status in CRM. Reconcile historical online payments through their original provider.
+- Manual import triggers use authenticated `POST` requests under `/api/cron`. Existing in-process schedules still run automatically. Carts require a signed-in customer account. Checkout uses the current catalog price and the previously configured defaults of 10% tax and $10 shipping, calculated on the server.
+- Rate limits use memory per server instance. Multiple instances need shared limits at the proxy or a shared rate-limit store. Run the backend regression checks with `cd backend` and `node --test test/security.test.js`.
 
 ## 📁 Project Structure
 

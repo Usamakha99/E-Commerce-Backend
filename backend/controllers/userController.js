@@ -1,73 +1,19 @@
 const db = require("../config/db");
 const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
-const {
-  setAuthCookies,
-  clearAuthCookies,
-  getAccessTokenFromCookies,
-  getRefreshTokenFromCookies,
-} = require("../utils/authCookies");
 const crypto = require("crypto");
 const emailService = require("../services/emailService");
-const multer = require("multer");
-const path = require("path");
+const { imageUpload } = require("../middleware/imageUpload");
 
 const User = db.User;
 const UserProfile = db.UserProfile;
 const EmailVerification = db.EmailVerification;
 
-// Configure multer for profile pictures
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    const uploadDir = path.join(__dirname, "..", "uploads", "profiles");
-    require("fs").mkdirSync(uploadDir, { recursive: true });
-    cb(null, uploadDir);
-  },
-  filename: (req, file, cb) => {
-    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-    cb(null, 'profile-' + uniqueSuffix + path.extname(file.originalname));
-  },
-});
-
-const upload = multer({
-  storage: storage,
-  limits: { fileSize: 5 * 1024 * 1024 },
-  fileFilter: (req, file, cb) => {
-    if (file.mimetype.startsWith('image/')) {
-      cb(null, true);
-    } else {
-      cb(new Error('Only image files are allowed!'), false);
-    }
-  },
-});
-
-const uploadProfilePicture = upload.single('profilePicture');
-
-// In-memory stores
-let tokenBlacklist = [];
-let refreshTokens = [];
-
-// Generate tokens
-const generateTokens = (user) => {
-  const accessToken = jwt.sign(
-    { id: user.id, email: user.email, role: user.role },
-    process.env.JWT_SECRET,
-    { expiresIn: "15m" }
-  );
-
-  const refreshToken = jwt.sign(
-    { id: user.id, email: user.email, role: user.role },
-    process.env.JWT_REFRESH_SECRET,
-    { expiresIn: "7d" }
-  );
-
-  refreshTokens.push(refreshToken);
-  return { accessToken, refreshToken };
-};
+const uploadProfilePicture = imageUpload({ subdirectory: "profiles" }).single("profilePicture");
 
 // Generate verification code
 const generateVerificationCode = () => {
-  return Math.floor(100000 + Math.random() * 900000).toString();
+  return crypto.randomInt(100000, 1000000).toString();
 };
 
 // Generate verification token
@@ -80,13 +26,15 @@ const initiateRegistration = async (req, res) => {
   const transaction = await db.sequelize.transaction();
   
   try {
-    const { name, email, password, role = "customer" } = req.body;
+    const { name, email, password } = req.body ?? {};
 
-    if (!name || !email || !password) {
+    if (typeof name !== "string" || !name.trim() || name.length > 255 ||
+        typeof email !== "string" || email.length > 255 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+        typeof password !== "string" || password.length < 8 || Buffer.byteLength(password) > 72) {
       await transaction.rollback();
       return res.status(400).json({
         success: false,
-        error: "Name, email, and password are required"
+        error: "Enter a valid name, email and password between 8 characters and 72 bytes"
       });
     }
 
@@ -107,7 +55,7 @@ const initiateRegistration = async (req, res) => {
       name,
       email,
       password: password,
-      role,
+      role: "customer",
       isVerified: false
     }, { transaction });
 
@@ -154,7 +102,7 @@ const initiateRegistration = async (req, res) => {
     });
 
   } catch (error) {
-    await transaction.rollback();
+    if (!transaction.finished) await transaction.rollback();
     console.error("Error initiating registration:", error);
     res.status(500).json({
       success: false,
@@ -168,9 +116,10 @@ const verifyEmail = async (req, res) => {
   const transaction = await db.sequelize.transaction();
   
   try {
-    const { email, verificationCode, verificationToken } = req.body;
+    const { email, verificationCode, verificationToken } = req.body ?? {};
 
-    if (!email || !verificationCode || !verificationToken) {
+    if (typeof email !== "string" || typeof verificationToken !== "string" ||
+        typeof verificationCode !== "string" || !/^\d{6}$/.test(verificationCode)) {
       await transaction.rollback();
       return res.status(400).json({
         success: false,
@@ -195,7 +144,10 @@ const verifyEmail = async (req, res) => {
       });
     }
 
-    if (new Date() > verificationRecord.expiresAt) {
+    // Lock the account first, in the same order as resend.
+    const user = await User.findByPk(verificationRecord.userId, { transaction, lock: transaction.LOCK.UPDATE });
+    await verificationRecord.reload({ transaction, lock: transaction.LOCK.UPDATE });
+    if (!user || user.isVerified || verificationRecord.isUsed || new Date() > verificationRecord.expiresAt) {
       await transaction.rollback();
       return res.status(400).json({
         success: false,
@@ -218,19 +170,10 @@ const verifyEmail = async (req, res) => {
 
       await transaction.commit();
 
-      const attemptsLeft = 5 - (verificationRecord.attempts + 1);
+      const attemptsLeft = 5 - verificationRecord.attempts;
       return res.status(400).json({
         success: false,
         error: `Invalid verification code. ${attemptsLeft} attempts remaining.`
-      });
-    }
-
-    const user = await User.findByPk(verificationRecord.userId, { transaction });
-    if (!user) {
-      await transaction.rollback();
-      return res.status(404).json({
-        success: false,
-        error: "User not found"
       });
     }
 
@@ -245,7 +188,7 @@ const verifyEmail = async (req, res) => {
 
     await emailService.sendWelcomeEmail(user.email, user.name);
 
-    const tokens = generateTokens(user);
+    const tokens = await createSession(user, transaction);
 
     await transaction.commit();
 
@@ -264,12 +207,12 @@ const verifyEmail = async (req, res) => {
       message: "Email verified successfully!",
       data: {
         user: userWithProfile,
-        ...tokens
+        ...sendSession(req, res, tokens)
       }
     });
 
   } catch (error) {
-    await transaction.rollback();
+    if (!transaction.finished) await transaction.rollback();
     console.error("Error verifying email:", error);
     res.status(500).json({
       success: false,
@@ -281,12 +224,24 @@ const verifyEmail = async (req, res) => {
 // ====================== LOGIN ======================
 const login = async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { email, password } = req.body ?? {};
 
+    if (typeof email !== "string" || typeof password !== "string" || Buffer.byteLength(password) > 72) {
+      return res.status(401).json({ success: false, error: "Invalid email or password" });
+    }
     const user = await User.findOne({ where: { email } });
     
     if (!user) {
       return res.status(401).json({
+        success: false,
+        error: "Invalid email or password" 
+      });
+    }
+
+    const isMatch = await bcrypt.compare(password, user.password);
+
+    if (!isMatch) {
+      return res.status(401).json({ 
         success: false,
         error: "Invalid email or password" 
       });
@@ -301,16 +256,7 @@ const login = async (req, res) => {
       });
     }
 
-    const isMatch = await bcrypt.compare(password, user.password);
-
-    if (!isMatch) {
-      return res.status(401).json({ 
-        success: false,
-        error: "Invalid email or password" 
-      });
-    }
-
-    const tokens = generateTokens(user);
+    const tokens = await createSession(user);
 
     const userWithProfile = await User.findByPk(user.id, {
       attributes: { exclude: ["password"] },
@@ -327,7 +273,7 @@ const login = async (req, res) => {
       message: "Login successful",
       data: {
         user: userWithProfile,
-        ...tokens
+        ...sendSession(req, res, tokens)
       }
     });
 
@@ -507,7 +453,7 @@ const updateUser = async (req, res) => {
     const { id } = req.params;
     const { name, email } = req.body;
 
-    if (req.user.id != id && req.user.role !== 'admin') {
+    if (req.user.id != id && !isStaff(req.user)) {
       return res.status(403).json({
         success: false,
         error: "You can only update your own profile"
@@ -572,7 +518,7 @@ const deleteUser = async (req, res) => {
   try {
     const { id } = req.params;
     
-    if (req.user.id != id && req.user.role !== 'admin') {
+    if (req.user.id != id && !isStaff(req.user)) {
       return res.status(403).json({
         success: false,
         error: "You can only delete your own account"
@@ -603,7 +549,7 @@ const deleteUser = async (req, res) => {
 
 // ====================== REFRESH TOKEN ======================
 const refreshToken = (req, res) => {
-  const token = req.body?.token || getRefreshTokenFromCookies(req);
+  const { token } = req.body;
   if (!token) {
     return res.status(401).json({ 
       success: false,
@@ -627,7 +573,6 @@ const refreshToken = (req, res) => {
     }
 
     const tokens = generateTokens(user);
-    setAuthCookies(res, tokens);
     res.json({
       success: true,
       data: tokens
@@ -637,18 +582,13 @@ const refreshToken = (req, res) => {
 
 // ====================== LOGOUT ======================
 const logout = (req, res) => {
-  const headerToken = req.headers["authorization"]?.split(" ")[1];
-  const token = headerToken || getAccessTokenFromCookies(req);
+  const token = req.headers["authorization"]?.split(" ")[1];
   if (token) tokenBlacklist.push(token);
 
-  const refreshFromBody = req.body?.refreshToken;
-  const refreshFromCookie = getRefreshTokenFromCookies(req);
-  const refresh = refreshFromBody || refreshFromCookie;
-  if (refresh) {
-    refreshTokens = refreshTokens.filter((t) => t !== refresh);
+  const { refreshToken } = req.body;
+  if (refreshToken) {
+    refreshTokens = refreshTokens.filter((t) => t !== refreshToken);
   }
-
-  clearAuthCookies(res);
 
   res.json({ 
     success: true,
@@ -658,73 +598,38 @@ const logout = (req, res) => {
 
 // ====================== RESEND VERIFICATION ======================
 const resendVerificationCode = async (req, res) => {
-  try {
-    const { email } = req.body;
+  const { email } = req.body ?? {};
+  if (typeof email !== "string" || !email || email.length > 255) {
+    return res.status(400).json({ success: false, error: "A valid email is required" });
+  }
 
-    if (!email) {
-      return res.status(400).json({
-        success: false,
-        error: "Email is required"
-      });
+  const result = await db.sequelize.transaction(async transaction => {
+    const user = await User.findOne({ where: { email }, transaction, lock: transaction.LOCK.UPDATE });
+    if (!user || user.isVerified) return { status: 404, error: "No pending email verification" };
+
+    const latest = await EmailVerification.findOne({
+      where: { userId: user.id }, order: [["createdAt", "DESC"]], transaction
+    });
+    if (latest && Date.now() - latest.createdAt.getTime() < 60_000) {
+      return { status: 429, error: "Wait a minute before requesting another code" };
     }
 
-    const user = await User.findOne({ where: { email } });
-    if (!user) {
-      return res.status(404).json({
-        success: false,
-        error: "User not found"
-      });
-    }
-
-    if (user.isVerified) {
-      return res.status(400).json({
-        success: false,
-        error: "Email is already verified"
-      });
-    }
-
+    await EmailVerification.update({ isUsed: true }, { where: { userId: user.id, isUsed: false }, transaction });
     const verificationCode = generateVerificationCode();
     const verificationToken = generateVerificationToken();
-    const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
-
     await EmailVerification.create({
-      email,
-      verificationCode,
-      verificationToken,
-      expiresAt,
-      userId: user.id
-    });
-
-    const emailResult = await emailService.sendVerificationEmail(
-      email, 
-      verificationCode, 
-      user.name
-    );
-
-    if (!emailResult.success) {
-      return res.status(500).json({
-        success: false,
-        error: "Failed to send verification email"
-      });
-    }
-
-    res.status(200).json({
-      success: true,
-      message: "New verification code sent",
-      data: {
-        verificationToken,
-        email: email,
-        expiresIn: "15 minutes"
-      }
-    });
-
-  } catch (error) {
-    console.error("Error resending verification:", error);
-    res.status(500).json({
-      success: false,
-      error: error.message
-    });
-  }
+      email, verificationCode, verificationToken, userId: user.id,
+      expiresAt: new Date(Date.now() + 15 * 60 * 1000)
+    }, { transaction });
+    const delivery = await emailService.sendVerificationEmail(email, verificationCode, user.name);
+    if (!delivery.success) throw new Error("Could not deliver verification email");
+    return { verificationToken };
+  });
+  if (result.error) return res.status(result.status).json({ success: false, error: result.error });
+  return res.json({
+    success: true, message: "New verification code sent",
+    data: { verificationToken: result.verificationToken, email, expiresIn: "15 minutes" }
+  });
 };
 
 // Export all functions
@@ -739,6 +644,5 @@ module.exports = {
   deleteUser,
   refreshToken,
   logout,
-  resendVerificationCode,
-  tokenBlacklist
+  resendVerificationCode
 };

@@ -4,6 +4,8 @@ const router = express.Router();
 const cartController = require("../controllers/cartController");
 const { protect } = require("../middleware/authMiddleware");
 
+router.use(protect);
+
 // Get cart
 router.get("/", cartController.getCart);
 
@@ -20,6 +22,6 @@ router.delete("/:cartId/items", cartController.removeFromCart);
 router.delete("/:cartId/clear", cartController.clearCart);
 
 // Merge carts (when user logs in)
-router.post("/merge", protect, cartController.mergeCarts);
+router.post("/merge", cartController.mergeCarts);
 
 module.exports = router;

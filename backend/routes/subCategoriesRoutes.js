@@ -2,6 +2,7 @@
 
 const express = require("express");
 const router = express.Router();
+const { protect, admin } = require("../middleware/authMiddleware");
 const {
   createSubCategory,
   getSubCategories,
@@ -10,10 +11,10 @@ const {
   deleteSubCategory,
 } = require("../controllers/subCategoryController");
 
-router.post("/", createSubCategory);
+router.post("/", protect, admin, createSubCategory);
 router.get("/", getSubCategories);
 router.get("/:id", getSubCategory);
-router.put("/:id", updateSubCategory);
-router.delete("/:id", deleteSubCategory);
+router.put("/:id", protect, admin, updateSubCategory);
+router.delete("/:id", protect, admin, deleteSubCategory);
 
 module.exports = router;

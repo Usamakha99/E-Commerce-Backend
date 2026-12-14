@@ -3,14 +3,8 @@ import { Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "@/context/AuthContext";
 
 const ProtectedRoute = ({ children }) => {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { user, isAuthenticated, isLoading, clearAuth } = useAuth();
   const location = useLocation();
-
-  console.log("🛡️ Protected Route Check:", {
-    isAuthenticated,
-    isLoading,
-    path: location.pathname
-  });
 
   // Show loading while checking auth
   if (isLoading) {
@@ -26,7 +20,6 @@ const ProtectedRoute = ({ children }) => {
 
   // Redirect to login if not authenticated
   if (!isAuthenticated) {
-    console.log("🚫 Not authenticated, redirecting to login");
     return (
       <Navigate 
         to={`/auth/sign-in?redirectTo=${encodeURIComponent(location.pathname)}`} 
@@ -35,7 +28,13 @@ const ProtectedRoute = ({ children }) => {
     );
   }
 
-  console.log("✅ Access granted to protected route");
+  if (!["admin", "superadmin", "boss"].includes(user.role)) {
+    return <main className="container py-5">
+      <h1>Staff access required</h1>
+      <p>Sign in with a staff account to use the CRM dashboard.</p>
+      <button type="button" className="btn btn-primary" onClick={clearAuth}>Sign out</button>
+    </main>;
+  }
   return children;
 };
 

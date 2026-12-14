@@ -5,19 +5,7 @@ const Product = db.Product;
 // ====================== GET CART ======================
 exports.getCart = async (req, res) => {
   try {
-    const { userId, sessionId } = req.query;
-    
-    let whereClause = {};
-    if (userId) {
-      whereClause.userId = userId;
-    } else if (sessionId) {
-      whereClause.sessionId = sessionId;
-    } else {
-      return res.status(400).json({
-        success: false,
-        error: "Either userId or sessionId is required"
-      });
-    }
+    const whereClause = { userId: req.user.id };
 
     const cart = await Cart.findOne({ 
       where: whereClause,
@@ -92,7 +80,12 @@ exports.getCart = async (req, res) => {
 // ====================== ADD TO CART ======================
 exports.addToCart = async (req, res) => {
   try {
-    const { userId, sessionId, productId, quantity = 1, sellerName } = req.body;
+    const { productId, quantity = 1, sellerName = null } = req.body;
+    const userId = req.user.id;
+
+    if (!Number.isSafeInteger(quantity) || quantity < 1) {
+      return res.status(400).json({ success: false, error: "Quantity must be a positive integer" });
+    }
 
     if (!productId) {
       return res.status(400).json({
@@ -117,26 +110,8 @@ exports.addToCart = async (req, res) => {
       });
     }
 
-    let cart;
-    if (userId) {
-      cart = await Cart.findOne({ where: { userId } });
-    } else if (sessionId) {
-      cart = await Cart.findOne({ where: { sessionId } });
-    }
-
-    // Create new cart if doesn't exist
-    if (!cart) {
-      const cartData = {
-        items: [],
-        totalAmount: 0,
-        itemCount: 0
-      };
-      
-      if (userId) cartData.userId = userId;
-      if (sessionId) cartData.sessionId = sessionId;
-      
-      cart = await Cart.create(cartData);
-    }
+    let cart = await Cart.findOne({ where: { userId } });
+    if (!cart) cart = await Cart.create({ userId });
 
     // Check if product already in cart
     const existingItemIndex = cart.items.findIndex(
@@ -211,9 +186,13 @@ exports.addToCart = async (req, res) => {
 exports.updateCartItem = async (req, res) => {
   try {
     const { cartId } = req.params;
-    const { productId, quantity, sellerName } = req.body;
+    const { productId, quantity, sellerName = null } = req.body;
 
-    const cart = await Cart.findByPk(cartId);
+    if (!Number.isSafeInteger(quantity) || quantity < 1) {
+      return res.status(400).json({ success: false, error: "Quantity must be a positive integer" });
+    }
+
+    const cart = await Cart.findOne({ where: { id: cartId, userId: req.user.id } });
     if (!cart) {
       return res.status(404).json({
         success: false,
@@ -275,9 +254,9 @@ exports.updateCartItem = async (req, res) => {
 exports.removeFromCart = async (req, res) => {
   try {
     const { cartId } = req.params;
-    const { productId, sellerName } = req.body;
+    const { productId, sellerName = null } = req.body;
 
-    const cart = await Cart.findByPk(cartId);
+    const cart = await Cart.findOne({ where: { id: cartId, userId: req.user.id } });
     if (!cart) {
       return res.status(404).json({
         success: false,
@@ -315,7 +294,7 @@ exports.clearCart = async (req, res) => {
   try {
     const { cartId } = req.params;
 
-    const cart = await Cart.findByPk(cartId);
+    const cart = await Cart.findOne({ where: { id: cartId, userId: req.user.id } });
     if (!cart) {
       return res.status(404).json({
         success: false,
@@ -347,17 +326,18 @@ exports.clearCart = async (req, res) => {
 // ====================== MERGE CARTS ======================
 exports.mergeCarts = async (req, res) => {
   try {
-    const { sessionId, userId } = req.body;
+    const { sessionId } = req.body;
+    const userId = req.user.id;
 
-    if (!sessionId || !userId) {
+    if (typeof sessionId !== "string" || !sessionId) {
       return res.status(400).json({
         success: false,
-        error: "Session ID and User ID are required"
+        error: "Session ID is required"
       });
     }
 
     // Find session cart and user cart
-    const sessionCart = await Cart.findOne({ where: { sessionId } });
+    const sessionCart = await Cart.findOne({ where: { sessionId, userId: null } });
     const userCart = await Cart.findOne({ where: { userId } });
 
     if (!sessionCart || !sessionCart.items || sessionCart.items.length === 0) {

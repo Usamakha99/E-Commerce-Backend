@@ -22,7 +22,14 @@ import { basePath } from "./context/constants";
 // Create one QueryClient for the whole app
 const queryClient = new QueryClient();
 
-createRoot(document.getElementById("root")).render(
+const rootElement = document.getElementById("root");
+const splashObserver = new MutationObserver(() => {
+  document.getElementById("splash-screen")?.classList.add("remove");
+  splashObserver.disconnect();
+});
+splashObserver.observe(rootElement, { childList: true });
+
+createRoot(rootElement).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <BrowserRouter basename={basePath}>

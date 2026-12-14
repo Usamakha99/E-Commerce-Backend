@@ -1,3 +1,4 @@
+import api from "@/http/api";
 
 // src/app/(admin)/ecommerce/products/create/components/IcecatImportForm.jsx
 import React, { useState, useEffect, useMemo } from 'react';
@@ -387,16 +388,10 @@ const IcecatImportForm = ({ onProductImported }) => {
   const handleActivateImmediately = async (product) => {
     try {
       setLoading(true);
-      const response = await fetch('/api/products/activate-immediately', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sku: product.sku,
-          brand: product.brand,
-          distributor: product.distributor
-        })
+      const { data: result } = await api.post('/api/products/activate-immediately', {
+        productCode: product.sku,
+        brand: product.brand
       });
-      const result = await response.json();
       if (result.success) {
         setSuccess(`Product ${product.sku} activated immediately!`);
         fetchImportedProducts(statusFilter, currentPage, pageSize);

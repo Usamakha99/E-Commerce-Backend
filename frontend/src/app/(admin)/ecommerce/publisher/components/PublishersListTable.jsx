@@ -1,3 +1,4 @@
+import { safeWebHref } from "@/utils/safeWebHref";
 import { Link } from 'react-router-dom';
 import ReactTable from '@/components/Table';
 import IconifyIcon from '@/components/wrappers/IconifyIcon';
@@ -77,7 +78,7 @@ const PublishersListTable = ({ publishers, loading, onDelete }) => {
       header: 'Website',
       cell: ({ row: { original: { website } } }) => (
         website ? (
-          <a href={website} target="_blank" rel="noopener noreferrer" className="text-primary">
+          <a href={safeWebHref(website)} target="_blank" rel="noopener noreferrer" className="text-primary">
             {website}
           </a>
         ) : (
