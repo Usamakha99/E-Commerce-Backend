@@ -3,17 +3,9 @@ const { createHash, randomInt } = require("node:crypto");
 const db = require("../config/db");
 
 const limits = {
-  quote: { recipient: 3, total: 100 },
-  account_email: { recipient: 3, total: 30 }
+  quote: { recipient: 3, total: 100 }
 };
 const verificationUrl = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
-
-function allowAccountEmail(_req, res, next) {
-  if (process.env.CRM_ACCOUNT_EMAIL_ENABLED === "true" && process.env.SMTP_USER && process.env.SMTP_PASS) {
-    return next();
-  }
-  return res.status(503).json({ success: false, error: "Account verification email is paused" });
-}
 
 function requireHuman(action) {
   return async (req, res, next) => {
@@ -76,8 +68,8 @@ function limitPublicForm(kind) {
     if (randomInt(100) === 0) {
       await db.sequelize.query("DELETE FROM public_form_quotas WHERE reset_at < NOW() - INTERVAL '7 days'");
     }
-    if (!(await consumeQuota(`${kind}:all`, limit.total)) ||
-        !(await consumeQuota(`${kind}:${key}`, limit.recipient))) {
+    if (!(await consumeQuota(`${kind}:${key}`, limit.recipient)) ||
+        !(await consumeQuota(`${kind}:all`, limit.total))) {
       return res.status(429).json({ success: false, error: "Submission limit reached. Please try again later" });
     }
     req.body.email = email;
@@ -85,4 +77,4 @@ function limitPublicForm(kind) {
   };
 }
 
-module.exports = { allowAccountEmail, requireHuman, limitPublicForm };
+module.exports = { requireHuman, limitPublicForm };

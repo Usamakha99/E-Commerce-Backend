@@ -38,12 +38,9 @@ const useSignIn = () => {
         
         // 3. Session: JWTs are set as httpOnly cookies by the API; cache user for UI
         const sessionData = {
-          token: responseData.data.accessToken,
-          refreshToken: responseData.data.refreshToken,
           user: responseData.data.user
         };
 
-        console.log("📦 Session data to save:", sessionData);
 
         // 4. Save session
         const saveSuccess = saveSession(sessionData);

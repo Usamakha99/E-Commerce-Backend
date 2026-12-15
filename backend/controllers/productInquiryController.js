@@ -1,7 +1,6 @@
 const db = require("../config/db");
 const ProductInquiry = db.ProductInquiry;
 const Product = db.Product;
-const emailService = require("../services/emailService");
 
 exports.createProductInquiry = async (req, res) => {
   try {
@@ -55,37 +54,6 @@ exports.createProductInquiry = async (req, res) => {
       message: message || null,
       status: "pending",
     });
-
-    // Include product details if productId exists
-    const inquiryWithProduct = await ProductInquiry.findByPk(inquiry.id, {
-      include: productId
-        ? [
-            {
-              model: Product,
-              as: "product",
-              attributes: ["id", "title", "sku", "mainImage"],
-            },
-          ]
-        : [],
-    });
-
-    // Send email notification to admin
-    try {
-      await emailService.sendInquiryNotificationEmail(inquiryWithProduct);
-      console.log("✅ Inquiry notification email sent to admin");
-    } catch (emailError) {
-      console.error("❌ Failed to send inquiry notification email:", emailError);
-      // Don't fail the request if email fails
-    }
-
-    // Send confirmation email to customer
-    try {
-      await emailService.sendInquiryConfirmationEmail(inquiryWithProduct);
-      console.log("✅ Inquiry confirmation email sent to customer");
-    } catch (emailError) {
-      console.error("❌ Failed to send inquiry confirmation email:", emailError);
-      // Don't fail the request if email fails
-    }
 
     res.status(201).json({
       success: true,

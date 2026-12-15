@@ -29,7 +29,7 @@ A comprehensive CRM and E-commerce management system with AI Agent marketplace c
 - **JWT** for authentication
 - **Multer** for file uploads
 - **Node Cron** for scheduled tasks
-- **Stripe** integration for payments
+- **Offline payments** recorded by staff
 
 ## 📦 Installation
 
@@ -54,6 +54,9 @@ npm run dev
 ```
 
 ### Security configuration
+
+- SMTP, public account registration, and verification emails are disabled. Existing verified accounts can sign in. Quote requests are saved in the CRM inquiry inbox without sending email.
+- For the public quote form, configure `TURNSTILE_SECRET_KEY` and `TURNSTILE_HOSTNAMES` on the API. The storefront widget must submit a token with the `quote` action. The backend creates the `public_form_quotas` table to enforce daily limits across server instances.
 
 - Set backend `CORS_ORIGIN` to the comma-separated, exact origins of the deployed dashboard and any browser storefront. Set frontend `VITE_API_URL` to the API URL before building. The local defaults are `http://localhost:5174` for the dashboard and `http://localhost:5051` for the API. The Vite production build includes a Content Security Policy using the configured API origin.
 - Use HTTPS in production. CRM uses HttpOnly session cookies. Put the dashboard and API on the same site to use the default `SameSite=Lax`. For a cross-site deployment, `CRM_COOKIE_SAME_SITE=none` requires HTTPS and browser support for cross-site cookies. Set `CRM_TRUST_PROXY` only to the actual reverse proxy addresses or trusted subnets so IP limits use the correct client IP.

@@ -4,10 +4,10 @@ const BACKEND_BASE = import.meta.env.VITE_API_URL || "http://localhost:5000";
 
 const api = axios.create({
   baseURL: BACKEND_BASE,
-  withCredentials: false,
+  withCredentials: true,
   timeout: 30000, // Increased timeout
   headers: {
-    "Content-Type": "application/json",
+    "X-CRM-Session": "browser",
     Accept: "application/json",
   },
 });

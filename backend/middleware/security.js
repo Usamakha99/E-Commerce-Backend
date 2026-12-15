@@ -59,9 +59,6 @@ async function staffOrInternalJob(req, res, next) {
 
 const apiLimiter = limiter("API_RATE_LIMIT_MAX", 600);
 const loginLimiter = limiter("LOGIN_RATE_LIMIT_MAX", 12, { skipSuccessfulRequests: true });
-const registrationLimiter = limiter("REGISTRATION_RATE_LIMIT_MAX", 10);
-const verificationLimiter = limiter("VERIFICATION_RATE_LIMIT_MAX", 20);
-const resendLimiter = limiter("RESEND_RATE_LIMIT_MAX", 8);
 const inquiryLimiter = limiter("INQUIRY_RATE_LIMIT_MAX", 10);
 const syncLimiter = limiter("SYNC_RATE_LIMIT_MAX", 10);
 const paymentLimiter = limiter("PAYMENT_RATE_LIMIT_MAX", 30);
@@ -69,6 +66,6 @@ const refreshLimiter = limiter("REFRESH_RATE_LIMIT_MAX", 40);
 
 module.exports = {
   corsOptions, requireBrowserWriteOrigin, internalJobHeaders, isInternalJob, staffOrInternalJob,
-  apiLimiter, loginLimiter, registrationLimiter, verificationLimiter, resendLimiter, inquiryLimiter,
+  apiLimiter, loginLimiter, inquiryLimiter,
   syncLimiter, paymentLimiter, refreshLimiter
 };
